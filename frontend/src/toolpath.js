@@ -1305,33 +1305,41 @@ export function fitCubics(pts, tol) {
   return out
 }
 
+// A straight piece as a cubic (handles on the chord): cannot loop.
+const straightCubic = (a, b) => { const d = vScale(vSub(b, a), 1 / 3); return [a, vAdd(a, d), vSub(b, d), b] }
+
 function fitRange(pts, first, last, tHat1, tHat2, errSq, out, depth) {
   const p0 = pts[first], p3 = pts[last]
   if (last - first === 1 || depth > 64) {
     if (last - first === 1) {
+      // Two points: the tangent handles of the neighbours can point away from
+      // the chord and tie a small loop (seen on Archicad 0,1 mm pieces) - keep
+      // them only if the curve then still stays on the line.
       const d = dist(p0, p3) / 3
-      out.push([p0, vAdd(p0, vScale(tHat1, d)), vAdd(p3, vScale(tHat2, d)), p3])
+      const bez = [p0, vAdd(p0, vScale(tHat1, d)), vAdd(p3, vScale(tHat2, d)), p3]
+      out.push(curveStaysOn(bez, pts, first, last, errSq) ? bez : straightCubic(p0, p3))
     } else {
       // Pathological input - keep the original points as straight curve pieces.
-      for (let i = first; i < last; i++) {
-        const a = pts[i], b = pts[i + 1], d = vScale(vSub(b, a), 1 / 3)
-        out.push([a, vAdd(a, d), vSub(b, d), b])
-      }
+      for (let i = first; i < last; i++) out.push(straightCubic(pts[i], pts[i + 1]))
     }
     return
   }
   let u = chordParams(pts, first, last)
   let bez = generateBezier(pts, first, last, u, tHat1, tHat2)
   let { max, split } = maxFitError(pts, first, last, bez, u)
-  if (max < errSq) { out.push(bez); return }
+  // Close at the points is not enough: between them the curve can swing far
+  // out (seen: 0,2 mm chord, handles 15 mm long, 6 mm off). curveStaysOn
+  // checks the whole curve against the original line.
+  if (max < errSq && curveStaysOn(bez, pts, first, last, errSq)) { out.push(bez); return }
   if (max < errSq * 4) {
     for (let it = 0; it < 4; it++) {
       u = u.map((t, k) => newtonRoot(bez, pts[first + k], t))
       bez = generateBezier(pts, first, last, u, tHat1, tHat2)
       ;({ max, split } = maxFitError(pts, first, last, bez, u))
-      if (max < errSq) { out.push(bez); return }
+      if (max < errSq && curveStaysOn(bez, pts, first, last, errSq)) { out.push(bez); return }
     }
   }
+  if (split <= first || split >= last) split = (first + last) >> 1
   let tc = vUnit(vSub(pts[split - 1], pts[split + 1]))
   if (tc.x === 0 && tc.y === 0) tc = vUnit(vSub(pts[split - 1], pts[split]))
   fitRange(pts, first, split, tHat1, tc, errSq, out, depth + 1)
@@ -1361,8 +1369,36 @@ function generateBezier(pts, first, last, u, tHat1, tHat2) {
   let al = Math.abs(det) > 1e-18 ? (x0 * c11 - x1 * c01) / det : 0
   let ar = Math.abs(det) > 1e-18 ? (c00 * x1 - c01 * x0) / det : 0
   const segLen = dist(p0, p3)
-  if (al < 1e-6 * segLen || ar < 1e-6 * segLen) al = ar = segLen / 3   // Wu/Barsky fallback
+  let arc = 0
+  for (let i = first; i < last; i++) arc += dist(pts[i], pts[i + 1])
+  // Wu/Barsky fallback for vanishing handles; handles longer than the line
+  // itself are never right either (they make the curve swing out or loop).
+  if (al < 1e-6 * segLen || ar < 1e-6 * segLen || al > arc || ar > arc) al = ar = segLen / 3
   return [p0, vAdd(p0, vScale(tHat1, al)), vAdd(p3, vScale(tHat2, ar)), p3]
+}
+
+// Does the whole curve stay within the tolerance of the polyline
+// pts[first..last]? Sampled densely (also between the data points), with 50 %
+// slack on the tolerance. Catches swings and loops the point check misses.
+function curveStaysOn(bez, pts, first, last, errSq) {
+  const lim = errSq * 2.25
+  const N = Math.max(16, 4 * (last - first))
+  let k = first                               // the polyline segment the samples walk along
+  for (let i = 0; i <= N; i++) {
+    const p = bezPoint(bez, i / N)
+    let best = Infinity, bestK = k
+    for (let j = Math.max(first, k - 2); j < last; j++) {
+      const a = pts[j], b = pts[j + 1]
+      const vx = b.x - a.x, vy = b.y - a.y, L2 = vx * vx + vy * vy
+      const t = L2 ? Math.max(0, Math.min(1, ((p.x - a.x) * vx + (p.y - a.y) * vy) / L2)) : 0
+      const d = (p.x - a.x - t * vx) ** 2 + (p.y - a.y - t * vy) ** 2
+      if (d < best) { best = d; bestK = j }
+      if (best <= lim && j > bestK + 2) break
+    }
+    if (best > lim) return false
+    k = bestK
+  }
+  return true
 }
 
 function maxFitError(pts, first, last, bez, u) {
