@@ -67,6 +67,7 @@
   transition: transform 0.15s ease, background 0.2s ease, color 0.2s ease;
 }
 .vt-btn:hover { transform: scale(1.08); }
+.vt-btn:disabled { opacity: 0.4; cursor: default; transform: none; }
 .vt-btn.active {
   background: #00ADC6;
   border-color: #00ADC6;

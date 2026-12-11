@@ -661,6 +661,7 @@ onMounted(async () => {
   document.addEventListener('keydown', onCustomSpeedsKeydown, true)
   eventBus.on('edit-result', onEditResult)
   eventBus.on('autopilot-result', onAutopilotResult)
+  eventBus.on('undo-applied', resetEdits)   // the ticks no longer describe the drawing
   const { printers } = await loadProfiles()
   cutters.value = printers
   // The awaits above already defer past ThreeViewer's onMounted, so its listeners
@@ -674,6 +675,7 @@ onBeforeUnmount(() => {
   document.removeEventListener('keydown', onCustomSpeedsKeydown, true)
   eventBus.off('edit-result', onEditResult)
   eventBus.off('autopilot-result', onAutopilotResult)
+  eventBus.off('undo-applied', resetEdits)
 })
 </script>
 

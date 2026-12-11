@@ -40,6 +40,12 @@ const messages = {
     options: 'Optionen',
     tipDpi: 'Auflösung der Rastergravur (DPI). Folgt automatisch dem gewählten Material, kann hier für den aktuellen Job überschrieben werden.',
     customMode: 'Custom Speed',
+    undo: 'Rückgängig',
+    redo: 'Wiederholen',
+    undone: 'Rückgängig',
+    redone: 'Wiederholt',
+    nothingToUndo: 'Nichts rückgängig zu machen',
+    undoRotate: 'Drehen',
     tipCustomMode: 'Überschreibt die Geschwindigkeiten aus dem Material für Schnitt, Vektor- und Rastergravur mit eigenen Werten (% der Maximalgeschwindigkeit, wie in der Original-Software).',
     editCustomSpeeds: 'Eigene Geschwindigkeiten bearbeiten',
     customSpeedsTitle: 'Eigene Geschwindigkeiten',
@@ -170,6 +176,12 @@ const messages = {
     options: 'options',
     tipDpi: 'Raster engrave resolution (DPI). Follows the selected material automatically, can be overridden here for the current job.',
     customMode: 'Custom Speed',
+    undo: 'Undo',
+    redo: 'Redo',
+    undone: 'Undone',
+    redone: 'Redone',
+    nothingToUndo: 'Nothing to undo',
+    undoRotate: 'Rotate',
     tipCustomMode: 'Overrides the cut, vector-engrave and raster-engrave speeds from the material with your own values (% of max speed, same as the original software).',
     editCustomSpeeds: 'Edit custom speeds',
     customSpeedsTitle: 'Custom speeds',
@@ -310,5 +322,13 @@ export function t(key, params) {
   if (params) s = s.replace(/\{(\w+)\}/g, (_, k) => (params[k] != null ? params[k] : ''))
   return s
 }
+
+// Name of an undoable step (ThreeViewer pushUndo labels) for the undo UI.
+const ACTION_LABEL = {
+  watermarks: 'watermarksDone', white: 'whiteDone', transparency: 'transparencyDone', colors: 'colorsDone',
+  tinysegs: 'tinySegsDone', doubles: 'doublesDone', joincurves: 'joinCurvesDone', autopilot: 'autopilot',
+  rotate: 'undoRotate',
+}
+export const actionLabel = (key) => (ACTION_LABEL[key] ? t(ACTION_LABEL[key]) : key || '')
 
 export const currentLang = computed(() => LANGS.find((l) => l.code === locale.value) || LANGS[0])

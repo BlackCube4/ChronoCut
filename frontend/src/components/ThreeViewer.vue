@@ -464,6 +464,7 @@ const checkFit = () => {
 // ── Lines / objects update ────────────────────────────────────────────────────
 const handleLinesUpdate = (lines) => {
   currentData = lines
+  undoStack = []; redoStack = []; emitUndoState()   // new file: nothing to undo
   clearHighlight()
   showTinyHighlight = false                      // fresh design → drop the at-risk overlay
   hiddenKinds.clear()                             // fresh design → every colour visible again
@@ -599,8 +600,50 @@ const handleKindVisibilityChanged = ({ kind, hidden } = {}) => {
 }
 
 // ── Rotate the whole design 90° (offered when it only fits rotated) ───────────
+// ── Undo / Redo ───────────────────────────────────────────────────────────────
+// Every change to the drawing (edit tools, Autopilot, rotating) keeps the
+// previous object list - they are replaced, never changed in place, so this is
+// just a reference per step. Ctrl+Z / Ctrl+Y (or Ctrl+Shift+Z) and the buttons
+// in ViewToggles; App.vue shows what was undone. A new file clears both.
+const UNDO_MAX = 50
+let undoStack = [], redoStack = []
+const emitUndoState = () => eventBus.emit('undo-state', {
+  canUndo: undoStack.length > 0, canRedo: redoStack.length > 0,
+  undoLabel: undoStack.at(-1)?.label, redoLabel: redoStack.at(-1)?.label,
+})
+const pushUndo = (label, before) => {
+  undoStack.push({ data: before, label })
+  if (undoStack.length > UNDO_MAX) undoStack.shift()
+  redoStack = []
+  emitUndoState()
+}
+const sameBox = (a, b) => !a || !b ? a === b
+  : Math.abs(a.minX - b.minX) + Math.abs(a.maxX - b.maxX) + Math.abs(a.minY - b.minY) + Math.abs(a.maxY - b.maxY) < 1e-6
+const stepHistory = (from, to, kind) => {
+  if (!from.length || !currentData) return
+  const e = from.pop()
+  to.push({ data: currentData, label: e.label })
+  const boxBefore = contentBox
+  currentData = e.data
+  afterEdit(false)
+  if (!sameBox(boxBefore, contentBox)) frameBox(contentBox || bedBox())   // moved/rotated: re-frame
+  emitUndoState()
+  eventBus.emit('undo-applied', { kind, label: e.label })
+}
+const handleUndo = () => stepHistory(undoStack, redoStack, 'undo')
+const handleRedo = () => stepHistory(redoStack, undoStack, 'redo')
+const onUndoKey = (e) => {
+  if (!(e.ctrlKey || e.metaKey) || e.altKey) return
+  const el = document.activeElement
+  if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable)) return
+  const k = e.key.toLowerCase()
+  if (k === 'z' && !e.shiftKey) { e.preventDefault(); handleUndo() }
+  else if (k === 'y' || (k === 'z' && e.shiftKey)) { e.preventDefault(); handleRedo() }
+}
+
 const handleRotateDesign = (dir) => {
   if (!currentData) return
+  pushUndo('rotate', currentData)
   currentData = rotateData(currentData, dir === 'ccw' ? 'ccw' : 'cw')
   clearHighlight()
   drawObjects(currentData)
@@ -709,6 +752,7 @@ const handleEditApply = ({ action }) => {
   if (!currentData) { eventBus.emit('edit-result', { action, count: 0, phase: 'applied' }); return }
   const timeBefore = lastStats ? shownTime() : 0
   const r = runEdit(action, currentData)
+  if (r.data !== currentData) pushUndo(action, currentData)
   currentData = r.data
   afterEdit(action === 'watermarks' && r.count > 0)
   // Kurven verbinden also reports how many paths came out and how much time it
@@ -765,6 +809,7 @@ const handleAutopilot = () => {
   const aligned = alignTopLeft(data)
   const moved = aligned !== data
   data = aligned
+  if (data !== currentData) pushUndo('autopilot', currentData)
   currentData = data
   afterEdit(results[0].count > 0 || moved)
   for (const r of results) eventBus.emit('edit-result', { ...r, phase: 'applied', autopilot: true })
@@ -1594,6 +1639,9 @@ let resizeObs = null
 onMounted(() => {
   initThree()
   window.addEventListener('resize', handleResize)
+  window.addEventListener('keydown', onUndoKey)
+  eventBus.on('undo', handleUndo)
+  eventBus.on('redo', handleRedo)
   if (window.ResizeObserver && container.value) {
     resizeObs = new ResizeObserver(handleResize)
     resizeObs.observe(container.value)
@@ -1627,6 +1675,9 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   window.removeEventListener('resize', handleResize)
+  window.removeEventListener('keydown', onUndoKey)
+  eventBus.off('undo', handleUndo)
+  eventBus.off('redo', handleRedo)
   resizeObs?.disconnect()
   resizeObs = null
   eventBus.off('lines-updated',      handleLinesUpdate)

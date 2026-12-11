@@ -1,5 +1,16 @@
 <template>
   <div class="view-toggles" ref="root">
+    <!-- Undo / Redo of edits, Autopilot and rotating (Ctrl+Z / Ctrl+Y). The
+         hint names the step; greyed out when there is nothing. -->
+    <button class="vt-btn" :disabled="!undo.canUndo" @click="eventBus.emit('undo')">
+      <span class="vt-icon" v-html="ICON_UNDO"></span>
+      <span class="vt-tip">{{ undo.canUndo ? `${t('undo')}: ${actionLabel(undo.undoLabel)} (Strg+Z)` : t('nothingToUndo') }}</span>
+    </button>
+    <button v-if="undo.canRedo" class="vt-btn" @click="eventBus.emit('redo')">
+      <span class="vt-icon" v-html="ICON_REDO"></span>
+      <span class="vt-tip">{{ `${t('redo')}: ${actionLabel(undo.redoLabel)} (Strg+Y)` }}</span>
+    </button>
+
     <!-- Reset view: re-centre + re-fit, flown to rather than snapped to. Now a
          flyout because there are three things worth framing, not one - the
          whole design, only what has been lasered so far, or only the colours
@@ -154,7 +165,7 @@
 <script setup>
 import { reactive, ref, computed, onMounted, onBeforeUnmount } from 'vue'
 import eventBus from '../eventBus'
-import { t } from '../translations'
+import { t, actionLabel } from '../translations'
 import { getStoredViewSettings, setStoredViewSetting, TESSELLATION_TOL_BY_KEY } from '../viewSettings'
 
 // Floating view toggles (top-right). Restored from localStorage (same pattern
@@ -182,6 +193,8 @@ const ICON_RULER  = icon('<rect x="3" y="8" width="18" height="8" rx="1"/><path 
 const ICON_RASTER = icon('<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M4 9 h16 M4 13 h16 M4 17 h16" stroke-width="1.4"/>')
 const ICON_DEBUG  = icon('<rect x="8" y="9" width="8" height="10" rx="4"/><path d="M12 9 V19"/><path d="M9 5 l1.5 3 M15 5 l-1.5 3"/><path d="M8 12 H5 M8 16 H6 M16 12 H19 M16 16 H18"/>')
 const ICON_TESS   = icon('<path d="M3 17 Q9 17 9 12 T15 7 T21 7"/>')
+const ICON_UNDO   = icon('<path d="M9 14 L4 9 L9 4"/><path d="M4 9 H14 a6 6 0 0 1 0 12 H10"/>')
+const ICON_REDO   = icon('<path d="M15 14 L20 9 L15 4"/><path d="M20 9 H10 a6 6 0 0 0 0 12 H14"/>')
 const ICON_RESET  = icon('<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M12 8 v8 M8 12 h8" stroke-width="1.6"/>')
 // Picture frame with a mountain, half of it filled: "image, in grayscale".
 const ICON_IMAGE  = icon('<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 16 l5 -5 l4 4 l3 -3 l6 6" stroke-width="1.5"/><circle cx="16" cy="9.5" r="1.5"/>')
@@ -296,7 +309,11 @@ const onDocClick = (e) => {
     tessOpen.value = false; focusOpen.value = false
   }
 }
+// Undo state, sent by ThreeViewer after every change.
+const undo = reactive({ canUndo: false, canRedo: false, undoLabel: '', redoLabel: '' })
+const onUndoState = (s) => Object.assign(undo, s)
 onMounted(() => {
+  eventBus.on('undo-state', onUndoState)
   document.addEventListener('click', onDocClick)
   // Re-broadcast the restored settings once: ThreeViewer also self-sources
   // them directly on its own mount (belt-and-suspenders, same reasoning as
@@ -312,7 +329,10 @@ onMounted(() => {
   eventBus.emit('speed-gradient-changed', state.speedGradient)
   eventBus.emit('tessellation-changed', tessOptions.find((o) => o.key === state.tessellation)?.tol ?? TESSELLATION_TOL_BY_KEY.normal)
 })
-onBeforeUnmount(() => document.removeEventListener('click', onDocClick))
+onBeforeUnmount(() => {
+  document.removeEventListener('click', onDocClick)
+  eventBus.off('undo-state', onUndoState)
+})
 </script>
 
 <style scoped>

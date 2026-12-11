@@ -43,6 +43,14 @@
           <ViewToggles />
         </div>
 
+        <!-- Undo / redo notice (top-centre, below the fit banner's spot) -->
+        <Transition name="undo-toast">
+          <div v-if="undoToast" :key="undoToast.id" class="undo-toast">
+            <span class="undo-toast-icon">{{ undoToast.kind === 'undo' ? '↶' : '↷' }}</span>
+            {{ undoToast.text }}
+          </div>
+        </Transition>
+
         <!-- Fit / rotate banner (top-centre) -->
         <div v-if="fit && !fit.ok" class="fit-banner" :class="{ error: !fit.canRotate }">
           <template v-if="fit.canRotate">
@@ -94,7 +102,7 @@ import LanguageSwitcher from './components/LanguageSwitcher.vue'
 import ThemeToggle from './components/ThemeToggle.vue'
 import ViewToggles from './components/ViewToggles.vue'
 import eventBus from './eventBus'
-import { t } from './translations'
+import { t, actionLabel } from './translations'
 import { THEME_KEY, getStoredDark } from './theme'
 import {
   SIDEBAR_DEFAULT_WIDTH, clampSidebarWidth,
@@ -130,6 +138,15 @@ const onGradientToggled = (on) => { showGradient.value = !!on }
 const fit = ref(null)
 const onFitStatus = (s) => { fit.value = s }
 const rotate = (dir) => eventBus.emit('rotate-design', dir)
+
+// What Ctrl+Z / Ctrl+Y just did, shown for a moment (ThreeViewer 'undo-applied').
+const undoToast = ref(null)
+let undoToastTimer = null
+const onUndoApplied = ({ kind, label }) => {
+  undoToast.value = { id: Date.now(), kind, text: `${t(kind === 'undo' ? 'undone' : 'redone')}: ${actionLabel(label)}` }
+  clearTimeout(undoToastTimer)
+  undoToastTimer = setTimeout(() => { undoToast.value = null }, 1800)
+}
 
 // Dark mode (the viewer reacts via the 'theme-changed' event, and also reads the
 // stored value directly on its own mount - see theme.js - so it stays in sync
@@ -194,6 +211,7 @@ onMounted(() => {
   eventBus.on('debug-colors-changed', onDebugToggled)
   eventBus.on('speed-gradient-changed', onGradientToggled)
   eventBus.on('fit-status', onFitStatus)
+  eventBus.on('undo-applied', onUndoApplied)
   // Sync the viewer to the stored theme. This runs after the child ThreeViewer's
   // onMounted, so its 'theme-changed' listener is already registered.
   if (isDark.value) eventBus.emit('theme-changed', true)
@@ -207,6 +225,8 @@ onBeforeUnmount(() => {
   eventBus.off('debug-colors-changed', onDebugToggled)
   eventBus.off('speed-gradient-changed', onGradientToggled)
   eventBus.off('fit-status', onFitStatus)
+  eventBus.off('undo-applied', onUndoApplied)
+  clearTimeout(undoToastTimer)
 })
 </script>
 
@@ -343,6 +363,30 @@ onBeforeUnmount(() => {
     hsl(240, 100%, 50%), hsl(180, 100%, 50%), hsl(120, 100%, 50%),
     hsl(60, 100%, 50%), hsl(0, 100%, 50%));
 }
+
+/* ── Undo / redo notice ─────────────────────────────────────────────────── */
+.undo-toast {
+  position: absolute;
+  top: 70px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 26;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  border-radius: 999px;
+  background: #00ADC6;
+  color: #fff;
+  font-size: 13px;
+  font-weight: 600;
+  box-shadow: var(--panel-shadow);
+  pointer-events: none;
+  white-space: nowrap;
+}
+.undo-toast-icon { font-size: 16px; line-height: 1; }
+.undo-toast-enter-active, .undo-toast-leave-active { transition: opacity 0.2s ease, transform 0.2s ease; }
+.undo-toast-enter-from, .undo-toast-leave-to { opacity: 0; transform: translate(-50%, -6px); }
 
 /* ── Fit / rotate banner ────────────────────────────────────────────────── */
 .fit-banner {
