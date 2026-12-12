@@ -1105,7 +1105,9 @@ const navStep = (d) => {
   nav.index = nav.index < 0 ? (d > 0 ? 0 : n - 1) : (nav.index + d + n) % n
   const s = highlightSpots[nav.index]
   showNavMarker(s)
-  flyToBox(padBox(s))
+  // Centred on the spot's point (where the ring is), wide enough for its box.
+  const hw = Math.max(s.cx - s.minX, s.maxX - s.cx), hh = Math.max(s.cy - s.minY, s.maxY - s.cy)
+  flyToBox(padBox({ minX: s.cx - hw, maxX: s.cx + hw, minY: s.cy - hh, maxY: s.cy + hh }))
 }
 const onNavKey = (e) => {
   if (!nav.action || e.ctrlKey || e.metaKey || e.altKey) return
@@ -1167,9 +1169,14 @@ const drawHighlight = (segs, { rings = true, steps = true, spots = null } = {}) 
     const c = cells.get(k)
     if (c) { c.x += mx; c.y += my; c.n++ } else cells.set(k, { x: mx, y: my, n: 1 })
   }
+  // A spot's point is where its small ring sits (the mean of its short
+  // pieces), so the big ring of the step-through lands on it; the middle of
+  // its box is only the fallback (no short pieces, or given spots).
+  const ringAt = (k) => { const c = !spots && cells.get(k); return c ? { cx: c.x / c.n, cy: c.y / c.n } : null }
   // Walking order: nearest next spot, starting top-left - no zig-zag across the bed.
-  const pool = (spots || [...spotCells.values()])
-    .map((b) => ({ minX: b.minX, maxX: b.maxX, minY: b.minY, maxY: b.maxY, cx: (b.minX + b.maxX) / 2, cy: (b.minY + b.maxY) / 2 }))
+  const pool = (spots ? spots.map((b) => [null, b]) : [...spotCells.entries()])
+    .map(([k, b]) => ({ minX: b.minX, maxX: b.maxX, minY: b.minY, maxY: b.maxY,
+                        cx: (b.minX + b.maxX) / 2, cy: (b.minY + b.maxY) / 2, ...ringAt(k) }))
   if (spots) {                                    // one ring per given spot
     cells.clear()
     for (const b of pool) cells.set(cells.size, { x: b.cx, y: b.cy, n: 1 })
