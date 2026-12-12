@@ -459,6 +459,7 @@ const selectThickness = (th) => {
 // Cancel any armed edit when clicking outside the edit buttons. (The dropdowns
 // close themselves; this only guards the two-step edit actions.)
 const handleDocClick = (e) => {
+  if (e.target.closest?.('.hl-nav')) return   // stepping through the found spots (ThreeViewer)
   if (anyArmed() && bottomButtonsRef.value && !bottomButtonsRef.value.contains(e.target)) cancelArmed()
 }
 

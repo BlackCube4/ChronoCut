@@ -3,6 +3,12 @@
     <canvas ref="canvas" style="width: 100%; height: 100%; display: block;"></canvas>
     <!-- CAD rulers (top + left), drawn in 2D over the WebGL canvas -->
     <canvas ref="rulerCanvas" class="ruler-canvas"></canvas>
+    <!-- Step through what an analysing tool found (← / →) -->
+    <div v-if="nav.total > 0" class="hl-nav">
+      <button class="hl-nav-btn" :title="t('navPrev')" @click="navStep(-1)">‹</button>
+      <span class="hl-nav-count">{{ nav.index >= 0 ? `${nav.index + 1} / ${nav.total}` : t('navSpots', { n: nav.total }) }}</span>
+      <button class="hl-nav-btn" :title="t('navNext')" @click="navStep(1)">›</button>
+    </div>
   </div>
 </template>
 
@@ -12,6 +18,41 @@
   height: 100%;
   overflow: hidden;
   position: relative;
+}
+.hl-nav {
+  position: absolute;
+  bottom: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 999px;
+  background: var(--card-bg, #fff);
+  border: 1px solid var(--panel-border, #d0d4da);
+  box-shadow: var(--panel-shadow, 0 2px 8px rgba(0, 0, 0, 0.15));
+  font-size: 13px;
+  user-select: none;
+}
+.hl-nav-btn {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: none;
+  background: #ff00ff;
+  color: #fff;
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+}
+.hl-nav-btn:hover { background: #d900d9; }
+.hl-nav-count {
+  min-width: 74px;
+  text-align: center;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-strong, #222);
 }
 .ruler-canvas {
   position: absolute;
@@ -24,7 +65,8 @@
 </style>
 
 <script setup>
-import { ref, onMounted, onBeforeUnmount } from 'vue'
+import { ref, reactive, onMounted, onBeforeUnmount } from 'vue'
+import { t } from '../translations'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { LineSegments2 } from 'three/examples/jsm/lines/LineSegments2.js'
 import { LineSegmentsGeometry } from 'three/examples/jsm/lines/LineSegmentsGeometry.js'
@@ -748,7 +790,8 @@ const handleEditDetect = ({ action }) => {
   else if (action === 'watermarks') { const r = detectWatermarks(currentData);  segs = r.segs;    count = r.count }
   // Join Curves marks thousands of short pieces by nature - rings there would
   // just be noise, the thick lines show the paths well enough.
-  drawHighlight(segs, { rings: action !== 'joincurves' })
+  // Kurven verbinden marks nearly the whole drawing: no rings, nothing to step through.
+  drawHighlight(segs, { rings: action !== 'joincurves', steps: action !== 'joincurves' })
   eventBus.emit('edit-result', { action, count, phase: 'detect' })
 }
 
@@ -883,7 +926,61 @@ const HL_LINE_PX = 3
 let highlightRings = null
 let highlightLineMat = null
 let highlightBox = null        // bbox of the highlighted pieces (reset-view 'highlight')
-const drawHighlight = (segs, { rings = true } = {}) => {
+// Step-through: every spot (pieces in one HL_CLUSTER_MM cell) in a walking
+// order, the one shown now gets a big steady ring (navMarker).
+let highlightSpots = []
+let navMarker = null
+const nav = reactive({ total: 0, index: -1 })
+// At least 20 mm across, so a single crumb does not zoom in endlessly.
+const padBox = (b) => {
+  const p = (lo, hi) => { const c = (lo + hi) / 2, h = Math.max(10, (hi - lo) / 2 + 3); return [c - h, c + h] }
+  const [minX, maxX] = p(b.minX, b.maxX), [minY, maxY] = p(b.minY, b.maxY)
+  return { minX, maxX, minY, maxY }
+}
+const ringMaterial = (sizePx, pulse) => new THREE.ShaderMaterial({
+  transparent: true, depthTest: false,
+  uniforms: { uTime: { value: 0 }, uSize: { value: sizePx * renderer.getPixelRatio() } },
+  vertexShader: `uniform float uSize; void main() {
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); gl_PointSize = uSize; }`,
+  fragmentShader: pulse ? `uniform float uTime; void main() {
+    float d = length(gl_PointCoord - 0.5);
+    float ph = fract(uTime * 0.9);
+    float r = 0.22 + 0.24 * ph;                       // ring grows outwards ...
+    float a = (1.0 - ph) * smoothstep(0.05, 0.0, abs(d - r) - 0.03);
+    float core = smoothstep(0.5, 0.0, abs(d - 0.2) * 12.0) * 0.9;   // ... around a steady inner ring
+    float alpha = max(a, core);
+    if (alpha < 0.02) discard;
+    gl_FragColor = vec4(1.0, 0.0, 1.0, alpha); }` : `void main() {
+    float d = length(gl_PointCoord - 0.5);
+    float alpha = smoothstep(0.035, 0.0, abs(d - 0.44) - 0.025);   // one steady, thick ring
+    if (alpha < 0.02) discard;
+    gl_FragColor = vec4(1.0, 0.0, 1.0, alpha); }`,
+})
+const showNavMarker = (spot) => {
+  if (navMarker) { highlightGroup?.remove(navMarker); navMarker.geometry.dispose(); navMarker.material.dispose(); navMarker = null }
+  if (!spot || !highlightGroup) return
+  const g = new THREE.BufferGeometry()
+  g.setAttribute('position', new THREE.BufferAttribute(new Float32Array([spot.cx, spot.cy, 0.3]), 3))
+  navMarker = new THREE.Points(g, ringMaterial(64, false))
+  navMarker.renderOrder = 13
+  highlightGroup.add(navMarker)
+}
+const navStep = (d) => {
+  if (!highlightSpots.length) return
+  const n = highlightSpots.length
+  nav.index = nav.index < 0 ? (d > 0 ? 0 : n - 1) : (nav.index + d + n) % n
+  const s = highlightSpots[nav.index]
+  showNavMarker(s)
+  flyToBox(padBox(s))
+}
+const onNavKey = (e) => {
+  if (!highlightSpots.length || e.ctrlKey || e.metaKey || e.altKey) return
+  const el = document.activeElement
+  if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable)) return
+  if (e.key === 'ArrowRight') { e.preventDefault(); navStep(1) }
+  else if (e.key === 'ArrowLeft') { e.preventDefault(); navStep(-1) }
+}
+const drawHighlight = (segs, { rings = true, steps = true } = {}) => {
   clearHighlight()
   if (!segs || segs.length === 0) return
   const verts = []
@@ -913,41 +1010,50 @@ const drawHighlight = (segs, { rings = true } = {}) => {
     minX = Math.min(minX, s.x1, s.x2); maxX = Math.max(maxX, s.x1, s.x2)
     minY = Math.min(minY, s.y1, s.y2); maxY = Math.max(maxY, s.y1, s.y2)
   }
-  // At least 20 mm across, so a single crumb does not zoom in endlessly.
-  const pad = (lo, hi) => { const c = (lo + hi) / 2, h = Math.max(10, (hi - lo) / 2 + 3); return [c - h, c + h] }
-  ;[minX, maxX] = pad(minX, maxX); [minY, maxY] = pad(minY, maxY)
-  highlightBox = { minX, maxX, minY, maxY }
+  highlightBox = padBox({ minX, maxX, minY, maxY })
 
-  // Spots: SHORT pieces in the same HL_CLUSTER_MM cell share one ring.
-  const cells = new Map()
+  // Spots: pieces in the same HL_CLUSTER_MM cell. All of them are stops for
+  // the step-through; only the SHORT ones get a ring.
+  const spotCells = new Map(), cells = new Map()
   for (const s of segs) {
-    if (Math.hypot(s.x2 - s.x1, s.y2 - s.y1) >= HL_RING_LEN_MM) continue
     const mx = (s.x1 + s.x2) / 2, my = (s.y1 + s.y2) / 2
     const k = `${Math.floor(mx / HL_CLUSTER_MM)}|${Math.floor(my / HL_CLUSTER_MM)}`
+    const sp = spotCells.get(k)
+    if (sp) {
+      sp.minX = Math.min(sp.minX, s.x1, s.x2); sp.maxX = Math.max(sp.maxX, s.x1, s.x2)
+      sp.minY = Math.min(sp.minY, s.y1, s.y2); sp.maxY = Math.max(sp.maxY, s.y1, s.y2)
+    } else {
+      spotCells.set(k, { minX: Math.min(s.x1, s.x2), maxX: Math.max(s.x1, s.x2), minY: Math.min(s.y1, s.y2), maxY: Math.max(s.y1, s.y2) })
+    }
+    if (Math.hypot(s.x2 - s.x1, s.y2 - s.y1) >= HL_RING_LEN_MM) continue
     const c = cells.get(k)
     if (c) { c.x += mx; c.y += my; c.n++ } else cells.set(k, { x: mx, y: my, n: 1 })
   }
+  // Walking order: nearest next spot, starting top-left - no zig-zag across the bed.
+  const pool = [...spotCells.values()].map((b) => ({ ...b, cx: (b.minX + b.maxX) / 2, cy: (b.minY + b.maxY) / 2 }))
+  highlightSpots = []
+  let at = { x: -Infinity, y: Infinity }
+  if (pool.length) {
+    let first = 0
+    pool.forEach((p, i) => { if (p.cx - p.cy < pool[first].cx - pool[first].cy) first = i })   // most top-left
+    at = pool[first]
+    highlightSpots.push(pool.splice(first, 1)[0])
+  }
+  while (pool.length) {
+    let bi = 0, bd = Infinity
+    for (let i = 0; i < pool.length; i++) { const d = (pool[i].cx - at.cx) ** 2 + (pool[i].cy - at.cy) ** 2; if (d < bd) { bd = d; bi = i } }
+    at = pool.splice(bi, 1)[0]
+    highlightSpots.push(at)
+  }
+  if (!steps) highlightSpots = []
+  nav.total = highlightSpots.length
+  nav.index = -1
   if (rings && cells.size > 0 && cells.size <= HL_MAX_RINGS) {
     const pos = []
     for (const c of cells.values()) pos.push(c.x / c.n, c.y / c.n, 0.25)
     const pg = new THREE.BufferGeometry()
     pg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pos), 3))
-    const mat = new THREE.ShaderMaterial({
-      transparent: true, depthTest: false,
-      uniforms: { uTime: { value: 0 }, uSize: { value: 34 * renderer.getPixelRatio() } },
-      vertexShader: `uniform float uSize; void main() {
-        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); gl_PointSize = uSize; }`,
-      fragmentShader: `uniform float uTime; void main() {
-        float d = length(gl_PointCoord - 0.5);
-        float ph = fract(uTime * 0.9);
-        float r = 0.22 + 0.24 * ph;                       // ring grows outwards ...
-        float a = (1.0 - ph) * smoothstep(0.05, 0.0, abs(d - r) - 0.03);
-        float core = smoothstep(0.5, 0.0, abs(d - 0.2) * 12.0) * 0.9;   // ... around a steady inner ring
-        float alpha = max(a, core);
-        if (alpha < 0.02) discard;
-        gl_FragColor = vec4(1.0, 0.0, 1.0, alpha); }`,
-    })
-    highlightRings = new THREE.Points(pg, mat)
+    highlightRings = new THREE.Points(pg, ringMaterial(34, true))
     highlightRings.renderOrder = 12
     highlightGroup.add(highlightRings)
   }
@@ -959,6 +1065,10 @@ const clearHighlight = () => {
   highlightRings = null
   highlightLineMat = null
   highlightBox = null
+  highlightSpots = []
+  navMarker = null
+  nav.total = 0
+  nav.index = -1
   if (!highlightGroup) return
   scene.remove(highlightGroup)
   highlightGroup.traverse(o => { o.geometry?.dispose(); o.material?.dispose() })
@@ -1762,6 +1872,7 @@ onMounted(() => {
   initThree()
   window.addEventListener('resize', handleResize)
   window.addEventListener('keydown', onUndoKey)
+  window.addEventListener('keydown', onNavKey)
   eventBus.on('undo', handleUndo)
   eventBus.on('redo', handleRedo)
   if (window.ResizeObserver && container.value) {
@@ -1800,6 +1911,7 @@ onMounted(() => {
 onBeforeUnmount(() => {
   window.removeEventListener('resize', handleResize)
   window.removeEventListener('keydown', onUndoKey)
+  window.removeEventListener('keydown', onNavKey)
   eventBus.off('undo', handleUndo)
   eventBus.off('redo', handleRedo)
   resizeObs?.disconnect()
