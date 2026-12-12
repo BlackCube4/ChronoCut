@@ -416,7 +416,7 @@ onMounted(async () => {
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
   transition: transform 0.2s ease;
 }
-.m-switch input:checked + .m-switch-track { background: var(--brand-2); }
+.m-switch input:checked + .m-switch-track { background: var(--brand-2-solid); }
 .m-switch input:checked + .m-switch-track .m-switch-thumb { transform: translateX(18px); }
 .m-switch input:focus-visible + .m-switch-track { outline: 2px solid var(--brand-2); outline-offset: 2px; }
 
@@ -506,7 +506,7 @@ onMounted(async () => {
   width: 100%;
   margin-top: 12px;
   padding: 15px;
-  background: var(--brand-2);
+  background: var(--brand-2-solid);
   color: #fff;
   border: none;
   border-radius: 8px;

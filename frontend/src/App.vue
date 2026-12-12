@@ -380,8 +380,10 @@ onBeforeUnmount(() => {
   gap: 8px;
   padding: 8px 14px;
   border-radius: 999px;
-  background: var(--brand-2);
-  color: #fff;
+  background: var(--card-bg);
+  border: 1px solid var(--panel-border);
+  box-shadow: var(--panel-shadow);
+  color: var(--text-strong);
   font-size: 13px;
   font-weight: 600;
   box-shadow: var(--panel-shadow);
@@ -418,14 +420,15 @@ onBeforeUnmount(() => {
   padding: 6px 12px;
   border: none;
   border-radius: 6px;
-  background: var(--brand-2);
-  color: #fff;
+  background: var(--brand-2-soft);
+  box-shadow: inset 0 0 0 1px var(--brand-2-line);
+  color: var(--brand-2-text);
   font-size: 13px;
   font-weight: 600;
   cursor: pointer;
   transition: background 0.2s ease;
 }
-.fit-btn:hover { background: var(--brand-2-hover); }
+.fit-btn:hover { background: color-mix(in srgb, var(--brand-2) 22%, transparent); }
 
 /* ── Bottom dock (playback + result/export) ──────────────────────────────
    The horizontal counterpart of the sidebar: a chrome panel in the very same

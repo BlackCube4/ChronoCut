@@ -204,10 +204,6 @@
             <span v-for="g in autopilotGhosts" :key="g" class="btn-text ghost" aria-hidden="true">{{ g }}</span>
             <span class="btn-text">{{ autopilot.flash || t('autopilot') }}</span>
           </span>
-          <span class="btn-badge-slot">
-            <span v-if="autopilot.badge" class="btn-badge"
-                  :class="autopilot.badge === '✓' ? 'badge-ok' : 'badge-done'">{{ autopilot.badge }}</span>
-          </span>
         </button>
 
         <p v-if="found.length" class="tools-caption">{{ t(found.some((a) => scan.counts[a] > 0) ? 'foundInFile' : 'fixedInFile') }}</p>
@@ -233,10 +229,9 @@
                   aria-hidden="true">{{ t(EDIT_CFG[a][k]) }}</span>
             <span class="btn-text">{{ t(EDIT_CFG[a][labelKind(a)]) }}</span>
           </span>
-          <span class="btn-badge-slot">
-            <span v-if="editState[a].busy" class="btn-spinner"></span>
-            <span v-else-if="badgeText(a)" class="btn-badge" :class="badgeKind(a)">{{ badgeText(a) }}</span>
-          </span>
+          <!-- What it found: a number in the text line, no coloured badge. -->
+          <span v-if="editState[a].busy" class="btn-spinner"></span>
+          <span v-else-if="countText(a)" class="btn-count">{{ countText(a) }}</span>
         </button>
 
         <!-- While checking: a progress bar (one step per tool). Afterwards the
@@ -558,18 +553,12 @@ const rest = computed(() => EDIT_ACTIONS.filter((a) => !found.value.includes(a))
 const shownActions = computed(() => (restOpen.value ? [...found.value, ...rest.value] : found.value))
 
 const labelKind = (a) => editState[a].flash || 'idle'
-const badgeText = (a) => {
+// The number next to a tool: what its preview shows, or what the check found.
+const countText = (a) => {
   const s = editState[a]
   if (s.armed) return String(s.count)
-  if (s.flash === 'none') return '✓'
-  if (scan.counts[a] > 0) return String(scan.counts[a])   // found by the file check
+  if (!s.flash && scan.counts[a] > 0) return String(scan.counts[a])
   return ''
-}
-const badgeKind = (a) => {
-  const s = editState[a]
-  if (s.armed) return 'badge-armed'
-  if (!s.flash && scan.counts[a] > 0) return 'badge-found'
-  return badgeText(a) === '✓' ? 'badge-ok' : 'badge-done'
 }
 
 // Disarm every action (optionally keeping one) + drop the preview highlight.
@@ -618,9 +607,8 @@ const onEditResult = ({ action, count, phase }) => {
 // No detect/confirm step - that's the point of it. The viewer runs all steps on
 // the data in one go (ThreeViewer handleAutopilot) and reports each step as a
 // normal 'edit-result' plus one 'autopilot-result' summary.
-const autopilot = reactive({ busy: false, flash: '', badge: '' })
-let autopilotTimer = null
-// Every text the Autopilot button can show, with wide stand-in numbers.
+const autopilot = reactive({ busy: false, flash: '' })
+// Every text the Autopilot button can show.
 const autopilotGhosts = computed(() => [t('autopilot'), t('autopilotDone')])
 
 const onAutopilotClick = () => {
@@ -631,18 +619,15 @@ const onAutopilotClick = () => {
 }
 
 const onAutopilotResult = () => {
-  // "Optimiert ✓" either way - "4 von 7 Schritten" read as if the autopilot
-  // had skipped something. The time saved shows at the total time.
+  // "Optimiert" either way - "4 von 7 Schritten" read as if the autopilot had
+  // skipped something. The time saved shows at the total time.
   autopilot.busy = false
   autopilot.flash = t('autopilotDone')
-  clearTimeout(autopilotTimer)
-  autopilot.badge = '✓'
 }
 
 const resetEdits = () => {
   for (const a of EDIT_ACTIONS) { clearTimeout(flashTimers[a]); Object.assign(editState[a], blankEdit()) }
-  clearTimeout(autopilotTimer)
-  Object.assign(autopilot, { busy: false, flash: '', badge: '' })
+  Object.assign(autopilot, { busy: false, flash: '' })
 }
 
 // ── Lifecycle ─────────────────────────────────────────────────────────────────
@@ -654,6 +639,7 @@ const resetEdits = () => {
 // Measured in the real page layout (a hidden nowrap span in the button), not
 // with a canvas: with display scaling (e.g. 125 %) the canvas came out a pixel
 // short and the longest label wrapped after all.
+const COUNT_ROOM = 44   // the count after the label (up to 5 digits) and its gap
 const measureFitWidth = () => {
   const btn = bottomButtonsRef.value?.querySelector('.measure-btn')
   const aside = btn?.closest('.sidebar')
@@ -674,7 +660,7 @@ const measureFitWidth = () => {
   const inner = parseFloat(bs.paddingLeft) + parseFloat(bs.paddingRight) +
                 parseFloat(bs.borderLeftWidth) + parseFloat(bs.borderRightWidth)
   const around = aside.getBoundingClientRect().width - btn.getBoundingClientRect().width
-  eventBus.emit('sidebar-fit-width', Math.ceil(text + inner + around + 4))   // +4: rounding headroom
+  eventBus.emit('sidebar-fit-width', Math.ceil(text + inner + around + 4 + COUNT_ROOM))   // +4: rounding headroom
 }
 watch(locale, () => nextTick(measureFitWidth))
 
@@ -838,7 +824,7 @@ onBeforeUnmount(() => {
 }
 .checks-row:hover:not(.checks-progress) { background: var(--hover-bg); }
 .checks-text { flex: 1; }
-.checks-ok { flex-shrink: 0; color: #2e9e4f; }
+.checks-ok { flex-shrink: 0; color: var(--text-muted); }
 .checks-progress { flex-direction: column; align-items: stretch; gap: 6px; cursor: default; }
 .checks-bar { height: 4px; border-radius: 2px; background: var(--track-bg); overflow: hidden; }
 .checks-fill { display: block; height: 100%; background: var(--brand-2); transition: width 0.15s ease; }
@@ -872,7 +858,7 @@ onBeforeUnmount(() => {
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
   transition: transform 0.2s ease;
 }
-.custom-switch input:checked + .custom-switch-track { background: var(--brand-2); }
+.custom-switch input:checked + .custom-switch-track { background: var(--brand-2-solid); }
 .custom-switch input:checked + .custom-switch-track .custom-switch-thumb { transform: translateX(14px); }
 .custom-switch input:focus-visible + .custom-switch-track { outline: 2px solid var(--brand-2); outline-offset: 2px; }
 .custom-switch .opt-text { margin-bottom: 0; }
@@ -1012,8 +998,8 @@ onBeforeUnmount(() => {
 }
 .csd-btn:hover { background: var(--ctrl-hover); }
 .csd-btn-primary {
-  border-color: var(--brand-2);
-  background: var(--brand-2);
+  border-color: var(--brand-2-solid);
+  background: var(--brand-2-solid);
   color: #fff;
 }
 .csd-btn-primary:hover { background: var(--brand-2-hover); border-color: var(--brand-2-hover); }
@@ -1107,44 +1093,28 @@ onBeforeUnmount(() => {
 .btn-stack { flex: 1; display: grid; min-width: 0; }
 .btn-stack > .btn-text { grid-area: 1 / 1; align-self: center; }   /* one line in a two-line button: centred */
 .btn-stack > .btn-text.ghost { visibility: hidden; font-weight: 600; }   /* bold = widest case */
-/* Spinner and count sit on the button's top-right corner, outside the text
-   flow, so they never take width from the label or move anything. */
+/* The count (or the spinner) at the end of the text line. */
 .sidebar-btn { position: relative; }
-.btn-badge-slot {
-  position: absolute;
-  top: -7px;
-  right: -5px;
-  display: flex;
-  pointer-events: none;
-}
-.btn-badge-slot .btn-spinner { background: var(--ctrl-bg); }
-.btn-badge {
-  font-size: 11px;
+.btn-count {
+  flex-shrink: 0;
+  font-size: 12px;
   font-weight: 600;
-  line-height: 1;
-  padding: 3px 7px;
-  box-shadow: 0 0 0 2px var(--panel-bg);   /* sits on the border: cut it out */
-  border-radius: 999px;
-  white-space: nowrap;
+  color: var(--hl-text);
   font-variant-numeric: tabular-nums;
 }
-.badge-armed { background: var(--hl); color: #fff; }
-.badge-found { background: var(--found-bg); color: var(--found-text); }   /* found by the file check */
-.badge-done { background: var(--active-bg); color: var(--text-strong); }
-.badge-ok { background: #2e9e4f; color: #fff; }
 
-/* Autopilot: the one accent button in the edit group (same teal as the
-   download button), set slightly apart from the single steps below it. */
+/* Autopilot: the accent of the tool group, tinted rather than filled (the
+   filled Hauptfarbe 2 is Speichern's), set slightly apart from the tools. */
 .autopilot-btn {
   margin-bottom: 4px;
-  background: var(--brand-2);
-  border-color: var(--brand-2);
-  color: #fff;
+  background: var(--brand-2-soft);
+  border-color: var(--brand-2-line);
+  color: var(--brand-2-text);
 }
-.autopilot-btn:hover:not(:disabled) { background: var(--brand-2-hover); }
-.autopilot-btn .btn-text { color: #fff; font-weight: 600; }
+.autopilot-btn:hover:not(:disabled) { background: color-mix(in srgb, var(--brand-2) 22%, transparent); }
+.autopilot-btn .btn-text { color: var(--brand-2-text); font-weight: 600; }
 .autopilot-icon { display: block; flex-shrink: 0; }
-.autopilot-btn .btn-spinner { border-color: rgba(255, 255, 255, 0.4); border-top-color: #fff; }
+.autopilot-btn .btn-spinner { border-color: var(--brand-2-line); border-top-color: var(--brand-2-text); }
 
 /* Small spinner shown while an edit is detecting/applying. */
 .btn-spinner {

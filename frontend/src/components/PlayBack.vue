@@ -277,8 +277,10 @@ const handleSliderMouseUp   = () => { isDragging.value = false }
   height: 40px;
   flex-shrink: 0;
   border-radius: 50%;
-  background: var(--brand-2);
-  border: none;
+  /* Neutral: the filled colours are kept for Öffnen and Speichern. */
+  background: var(--ctrl-bg);
+  border: 1px solid var(--ctrl-border);
+  color: var(--text-strong);
   cursor: pointer;
   display: flex;
   align-items: center;
@@ -288,7 +290,7 @@ const handleSliderMouseUp   = () => { isDragging.value = false }
 }
 
 .play-btn:hover {
-  background: var(--brand-2-hover);
+  background: var(--ctrl-hover);
   transform: scale(1.05);
 }
 
@@ -298,7 +300,7 @@ const handleSliderMouseUp   = () => { isDragging.value = false }
 
 .play-icon {
   display: block;
-  color: white;
+  color: inherit;
 }
 
 /* Time labels (inline, on either side of the timeline) */
@@ -410,7 +412,7 @@ const handleSliderMouseUp   = () => { isDragging.value = false }
 
 .speed-value {
   font-weight: 600;
-  color: var(--brand-2);
+  color: var(--brand-2-text);
   display: inline-block;
   min-width: 1.6em;          /* reserve space so "2x"→"16x" doesn't shift layout */
   text-align: right;

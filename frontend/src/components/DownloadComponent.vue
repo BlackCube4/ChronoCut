@@ -34,9 +34,8 @@ ${warnTitle}` : t('estTime')"
         </span>
       </button>
 
-      <!-- Icon-only. The "Speichern" label was the single widest thing in
-           the dock; the tooltip and aria-label carry the name, and the app
-           already relies on icon-plus-tooltip for the view controls. -->
+      <!-- The one filled Hauptfarbe-2 element: the end of the job, so it
+           carries its name, not just an icon. -->
       <button
         class="download-btn"
         :title="t('download')"
@@ -50,6 +49,7 @@ ${warnTitle}` : t('estTime')"
           <path d="M4 17v2a2 2 0 002 2h12a2 2 0 002-2v-2" fill="none" stroke="currentColor"
                 stroke-width="2" stroke-linecap="round" />
         </svg>
+        <span class="dl-text">{{ t('download') }}</span>
       </button>
     </div>
 
@@ -451,15 +451,12 @@ onBeforeUnmount(() => {
   white-space: nowrap;
 }
 
-/* Time saved by the last edit: a small green chip above the figure. */
+/* Time saved by the last edit: green text above the figure, no fill. */
 .saved-chip {
   position: absolute;
   left: 0;
-  bottom: calc(100% + 6px);
-  padding: 2px 7px;
-  border-radius: 999px;
-  background: #2e9e4f;
-  color: #fff;
+  bottom: calc(100% + 4px);
+  color: var(--ok-text);
   font-size: 12px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
@@ -512,7 +509,7 @@ onBeforeUnmount(() => {
 .warn-action {
   align-self: flex-start;
   font-weight: 600;
-  color: var(--brand-2);
+  color: var(--brand-2-text);
   text-decoration: underline;
 }
 .warn-note.tiny.active .warn-action { color: var(--hl-text); }
@@ -664,20 +661,23 @@ onBeforeUnmount(() => {
    Icon-only: its label was ~100px of the group's width. */
 .download-btn {
   flex-shrink: 0;
-  width: 46px;
   height: 38px;
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 0;
-  background: var(--brand-2);
+  gap: 7px;
+  padding: 0 14px 0 12px;
+  background: var(--brand-2-solid);
   color: #fff;
+  font-size: 14px;
+  font-weight: 700;
   border: none;
   border-radius: 10px;
   cursor: pointer;
   transition: background 0.2s ease, transform 0.15s ease;
 }
-.download-btn:hover { background: var(--brand-2-hover); transform: translateY(-1px); }
+.download-btn:hover { background: color-mix(in srgb, var(--brand-2-solid) 85%, black); transform: translateY(-1px); }
+.dl-text { white-space: nowrap; }
 .download-btn:active { transform: translateY(0); }
 
 .dl-icon { display: block; flex-shrink: 0; }

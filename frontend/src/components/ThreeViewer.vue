@@ -53,14 +53,14 @@
   width: 30px;
   height: 30px;
   border-radius: 50%;
-  border: none;
-  background: var(--hl);
-  color: #fff;
+  border: 1px solid var(--ctrl-border, #d4dae1);
+  background: var(--ctrl-bg, #fff);
+  color: var(--hl-text);
   font-size: 18px;
   line-height: 1;
   cursor: pointer;
 }
-.hl-nav-btn:hover { background: var(--hl-hover); }
+.hl-nav-btn:hover { background: var(--ctrl-hover, #eef1f5); }
 .hl-nav-count {
   min-width: 74px;
   text-align: center;

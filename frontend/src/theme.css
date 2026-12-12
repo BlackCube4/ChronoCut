@@ -41,12 +41,18 @@
   --dropdown-border: #d4dae1;
   --hover-bg: rgba(0, 0, 0, 0.05);
   --active-bg: color-mix(in srgb, var(--brand-2) 16%, transparent);
-  /* Shades of --highlight for text, tinted backgrounds and the count badges
-     of the file check (Sidebar). */
+  /* Hauptfarbe 2 in its four uses. Only ONE element per view is filled with
+     it (Speichern); everything else is tinted: soft background, coloured
+     line and text. Keeps the interface calm, the drawing is the colourful
+     part. */
+  --brand-2-solid: var(--brand-2);
+  --brand-2-soft: color-mix(in srgb, var(--brand-2) 12%, transparent);
+  --brand-2-line: color-mix(in srgb, var(--brand-2) 50%, transparent);
+  --brand-2-text: color-mix(in srgb, var(--brand-2) 68%, black);
+  --ok-text: #23803f;           /* "saved 0:50" and the like: text only, no fill */
+  /* Shades of --highlight for text and tinted backgrounds. */
   --hl-text: color-mix(in srgb, var(--highlight) 83%, black);
   --hl-soft: color-mix(in srgb, var(--highlight) 7%, transparent);
-  --found-bg: color-mix(in srgb, var(--highlight) 12%, white);
-  --found-text: color-mix(in srgb, var(--highlight) 75%, black);
 }
 
 .cc-theme.dark {
@@ -65,10 +71,14 @@
   --dropdown-border: #45494f;
   --hover-bg: rgba(255, 255, 255, 0.06);
   --active-bg: color-mix(in srgb, var(--brand-2) 24%, transparent);
+  /* A bit deeper in the dark, where the plain teal glows like neon. */
+  --brand-2-solid: color-mix(in srgb, var(--brand-2) 78%, black);
+  --brand-2-soft: color-mix(in srgb, var(--brand-2) 15%, transparent);
+  --brand-2-line: color-mix(in srgb, var(--brand-2) 45%, transparent);
+  --brand-2-text: color-mix(in srgb, var(--brand-2) 70%, white);
+  --ok-text: #7fd39a;
   --hl-text: color-mix(in srgb, var(--highlight) 50%, white);
   --hl-soft: color-mix(in srgb, var(--highlight) 14%, transparent);
-  --found-bg: color-mix(in srgb, var(--highlight) 30%, #1c1d20);
-  --found-text: color-mix(in srgb, var(--highlight) 35%, white);
 }
 
 /* ── Floating control column (top right) ────────────────────────────────────
@@ -98,9 +108,9 @@
 .vt-btn:hover { transform: scale(1.08); }
 .vt-btn:disabled { opacity: 0.4; cursor: default; transform: none; }
 .vt-btn.active {
-  background: var(--brand-2);
-  border-color: var(--brand-2);
-  color: #fff;
+  background: var(--brand-2-soft);
+  border-color: var(--brand-2-line);
+  color: var(--brand-2-text);
 }
 
 .vt-icon { display: flex; }
