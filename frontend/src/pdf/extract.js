@@ -130,8 +130,8 @@ const inWatermark = (o, boxes) => {
 
 // Archicad educational exports carry an invisible white "GSEducationalVersion"
 // (a watermark phrase) and a visible "ARCHICAD BILDUNGSVERSION" stamp that is a
-// small transparent image. The image is only tagged when the marker text is on
-// the same page.
+// small transparent image. The image is tagged when the marker text is on the
+// same page, or when it looks like that stamp (looksLikeArchicadStamp).
 const ARCHICAD_EDU_MARKER = 'GSEducationalVersion'
 
 // ── Geometry -> objects ──────────────────────────────────────────────────────
@@ -264,6 +264,7 @@ function pdfImageEntry(img, ctm) {
     for (let i = 0, o = 0; i < px.length; i += 4, o += 3) { outPx[o] = px[i]; outPx[o + 1] = px[i + 1]; outPx[o + 2] = px[i + 2] }
     outCh = 3
   }
+  const stamp = alpha && wMm <= 150 && hMm > 0 && wMm / hMm >= 3   // small, wide, transparent
   return {
     entry: {
       alpha, type: 'img',
@@ -272,8 +273,24 @@ function pdfImageEntry(img, ctm) {
       colorspace: gray ? 1 : 3,                      // 1 = grayscale, 3 = rgb
       data: `data:image/png;base64,${bytesToBase64(encodePng(outPx, W, H, outCh))}`,
     },
-    stamp: alpha && wMm <= 150 && hMm > 0 && wMm / hMm >= 3,   // small, wide, transparent
+    stamp,
+    archicad: stamp && ch === 4 && wMm / hMm >= 10 && looksLikeArchicadStamp(px),
   }
+}
+
+// The "ARCHICAD BILDUNGSVERSION" stamp by its look, for exports that lost the
+// invisible marker text: a very wide strip of dark blue lettering on a
+// transparent background - roughly half the pixels see-through, and nearly
+// every visible one blue (the lettering plus its blue anti-aliased edges).
+function looksLikeArchicadStamp(px) {
+  let seen = 0, blue = 0
+  const n = px.length / 4
+  for (let i = 0; i < px.length; i += 4) {
+    if (px[i + 3] < 20) continue
+    seen++
+    if (px[i + 2] >= px[i] + 25 && px[i + 2] >= px[i + 1] + 15) blue++
+  }
+  return seen > 0.2 * n && seen < 0.8 * n && blue >= 0.85 * seen
 }
 
 // <image> of a user SVG: keep the original PNG/JPEG, honour preserveAspectRatio
@@ -531,7 +548,7 @@ async function extractPdf(pdfjs, data, { watermarks = [], loadAsset } = {}) {
           const img = typeof ref === 'string' ? await imageObj(page, ref) : ref
           const res = pdfImageEntry(img, ctm)
           if (!res) continue
-          if (edu && res.stamp) res.entry.wm = true
+          if ((edu && res.stamp) || res.archicad) res.entry.wm = true
           objects.push(res.entry)
         } catch (e) {
           console.warn('[extract] image failed', e)
