@@ -127,7 +127,7 @@ import { LineSegmentsGeometry } from 'three/examples/jsm/lines/LineSegmentsGeome
 import { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js'
 import * as THREE from 'three'
 import eventBus from '../eventBus'
-import { buildToolpath, isGreen, isRasterColor, categorize, SPEED_MM_S, fixColors, computeDoubleRemoval, rotateData, removeWhite, detectFixColors, detectRemoveWhite, detectTinySegments, removeTinySegments, detectJoinCurves, joinCurves, detectTransparency, removeTransparency, detectWatermarks, removeWatermarks, alignTopLeft, rampSegments, annotateRuns, movePolyline, accelFor, cornerPenaltyFor, forcedStopsFor, moveExtraTime, DEFAULT_PATH_ORDER, dist, setTessellationTolerance, RASTER_BITMAP_MARK } from '../toolpath'
+import { buildToolpath, isGreen, isRasterColor, categorize, SPEED_MM_S, computeDoubleRemoval, rotateData, detectFixColors, detectRemoveWhite, detectTinySegments, detectJoinCurves, detectTransparency, detectWatermarks, alignTopLeft, rampSegments, annotateRuns, movePolyline, accelFor, cornerPenaltyFor, forcedStopsFor, moveExtraTime, DEFAULT_PATH_ORDER, dist, setTessellationTolerance, RASTER_BITMAP_MARK } from '../toolpath'
 import { getStoredDark } from '../theme'
 import { getStoredViewSettings, TESSELLATION_TOL_BY_KEY } from '../viewSettings'
 import { ensureImageInk, getImageInk, grayImageUrl } from '../imageInk'
@@ -143,6 +143,7 @@ let tessTol = autoTess ? TESSELLATION_TOL_BY_KEY.normal : TESSELLATION_TOL_BY_KE
 setTessellationTolerance(tessTol)
 
 import { downloadPdf } from '../pdf/client.js'
+import { AUTOPILOT_STEPS, runEdit as runEditOn, runAutopilot } from '../autopilot'
 
 const container = ref(null)
 const canvas    = ref(null)
@@ -884,33 +885,41 @@ const handleEditDetect = ({ action }) => {
   eventBus.emit('edit-result', { action, count, phase: 'detect' })
 }
 
-// One edit on `data`, no drawing. Returns { data, count, paths? } - `data` is
-// the input itself when nothing changed. Shared by the single buttons and the
-// Autopilot, so both do exactly the same thing.
-const runEdit = (action, data) => {
-  if (action === 'doubles') {
-    const r = computeDoubleRemoval(data)
-    return r.removed.length ? { data: r.data, count: r.removed.length } : { data, count: 0 }
-  }
-  if (action === 'colors') {
-    const fixed = fixColors(data)
-    let count = 0
-    for (let i = 0; i < fixed.length; i++) if (fixed[i] !== data[i]) count++
-    return { data: count ? fixed : data, count }
-  }
-  if (action === 'transparency') return removeTransparency(data)
-  if (action === 'white') {
-    const d = removeWhite(data)
-    return { data: d, count: data.length - d.length }
-  }
-  if (action === 'tinysegs') {
-    const d = removeTinySegments(data)
-    return { data: d, count: data.length - d.length }
-  }
-  if (action === 'watermarks') return removeWatermarks(data, undefined, alignCorner)   // re-aligns to 5 mm if on
-  if (action === 'joincurves') return joinCurves(data)
-  return { data, count: 0 }
+// ── File check ───────────────────────────────────────────────────────────────
+// Every tool's detector once, after each change of the drawing, reported as
+// 'edit-scan' { counts }; the sidebar shows only the tools that find something.
+// One tool per step with a frame in between, so the page stays responsive
+// and the sidebar's progress bar ('edit-scan-progress') can move. A newer
+// change of the drawing abandons a running check.
+let scanTimer = null, scanRun = 0
+// After the next paint - or after 100 ms at the latest: a hidden tab gets no
+// animation frames at all, and the check should not stall there.
+const afterPaint = (fn) => {
+  let done = false
+  const go = () => { if (!done) { done = true; fn() } }
+  requestAnimationFrame(() => setTimeout(go, 0))
+  return setTimeout(go, 100)
 }
+const nextFrame = (fn) => { scanTimer = afterPaint(fn) }
+const scheduleScan = () => {
+  clearTimeout(scanTimer)
+  const run = ++scanRun, data = currentData
+  if (!data) return
+  const total = AUTOPILOT_STEPS.length, counts = {}
+  let i = 0
+  eventBus.emit('edit-scan-progress', { done: 0, total })
+  const step = () => {
+    if (run !== scanRun || data !== currentData) return
+    const a = AUTOPILOT_STEPS[i++]
+    counts[a] = detectEdit(a, data).count
+    if (i < total) { eventBus.emit('edit-scan-progress', { done: i, total }); nextFrame(step) }
+    else eventBus.emit('edit-scan', { counts })
+  }
+  nextFrame(step)
+}
+
+// One edit on `data`, no drawing (autopilot.js - shared with the mobile view).
+const runEdit = (action, data) => runEditOn(action, data, { alignCorner })
 
 // Redraw after edits; `reframe` when the drawing may have moved (watermark
 // removal re-aligns it to the top-left corner).
@@ -937,53 +946,25 @@ const handleEditApply = ({ action }) => {
     ? { paths: r.paths, saved: lastStats ? Math.max(0, timeBefore - shownTime()) : 0 }
     : {}
   eventBus.emit('edit-result', { action, count: r.count, phase: 'applied', ...extra })
+  emitTimeSaved(timeBefore)
 }
 
-// ── Autopilot: all edits in a row, one click ─────────────────────────────────
-// Same order as the sidebar buttons (Sidebar.vue EDIT_ACTIONS explains why).
-// At the end the drawing is ALWAYS aligned 5 mm from the top-left bed corner -
-// not only after a watermark came off: plenty of files sit right on the page
-// edge (e.g. a frame drawn on the sheet border), and a later step (Remove
-// White) may have taken away the outermost object.
-const AUTOPILOT_STEPS = ['watermarks', 'white', 'transparency', 'colors', 'tinysegs', 'doubles', 'joincurves']
-const AUTOPILOT_MAX_ROUNDS = 6
+// What an edit bought, for the total time display (DownloadComponent counts
+// down to the new time and shows the difference for a moment).
+const emitTimeSaved = (before) => {
+  if (!lastStats || !before) return
+  const after = shownTime()
+  if (before - after >= 1) eventBus.emit('time-saved', { from: before, to: after })
+}
 
+// ── Autopilot: all edits in a row, one click (autopilot.js) ──────────────────
 const handleAutopilot = () => {
   if (!currentData) {
     eventBus.emit('autopilot-result', { changed: 0, total: AUTOPILOT_STEPS.length, saved: 0 })
     return
   }
   const timeBefore = lastStats ? shownTime() : 0
-  let data = currentData
-  const results = []
-  for (const action of AUTOPILOT_STEPS) {
-    const r = runEdit(action, data)
-    data = r.data
-    results.push({ action, count: r.count, paths: r.paths })
-  }
-  // Remove Doubles and Join Curves feed each other: joining smooths doubled
-  // arcs into curves that only then show up as doubles, and removing an
-  // overlap can leave two paths meeting end to end. The buttons stay separate
-  // on purpose; only the autopilot goes back and forth until both are done.
-  const doubles = results.find((r) => r.action === 'doubles')
-  const join = results.find((r) => r.action === 'joincurves')
-  for (let round = 0; round < AUTOPILOT_MAX_ROUNDS; round++) {
-    const d = runEdit('doubles', data)
-    data = d.data
-    const j = runEdit('joincurves', data)
-    data = j.data
-    doubles.count += d.count
-    join.count += j.count
-    if (!d.count && !j.count) break
-  }
-  // Paths made in this run that are still there at the end (a later round can
-  // merge an earlier round's paths), not just the last round's.
-  const isJoinPid = (pid) => typeof pid === 'string' && pid[0] === 'j'
-  const oldPaths = new Set(currentData.filter((o) => isJoinPid(o.pid)).map((o) => o.pid))
-  join.paths = new Set(data.filter((o) => isJoinPid(o.pid) && !oldPaths.has(o.pid)).map((o) => o.pid)).size
-  const aligned = alignCorner ? alignTopLeft(data) : data
-  const moved = aligned !== data
-  data = aligned
+  const { data, results, moved } = runAutopilot(currentData, { alignCorner })
   if (data !== currentData) pushUndo('autopilot', currentData)
   currentData = data
   afterEdit(results[0].count > 0 || moved)
@@ -993,6 +974,7 @@ const handleAutopilot = () => {
     total: AUTOPILOT_STEPS.length + 1,
     saved: lastStats ? Math.max(0, timeBefore - shownTime()) : 0,
   })
+  emitTimeSaved(timeBefore)
 }
 
 const handleEditCancel = () => clearHighlight()

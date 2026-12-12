@@ -68,22 +68,24 @@
       />
     </div>
 
-    <!-- Path-order algorithm (same selector as the desktop sidebar) -->
-    <div class="m-fields" :title="t('tipOptimize')">
-      <ProfileDropdown
-        :model-value="selectedPathOrder"
-        @update:model-value="selectPathOrder"
-        :items="pathOrderOptions"
-        :placeholder="t('optimizePath')"
-        label-key="name"
-        item-key="id"
-      />
-    </div>
+    <!-- "Optimieren" as the Job Manager has it: on or off (the desktop's
+         Profi mode adds 2-opt, not offered here). -->
+    <label class="m-switch" :title="t('tipOptimize')">
+      <input type="checkbox" :checked="optimizeOn" @change="setOptimize($event.target.checked)" />
+      <span class="m-switch-track"><span class="m-switch-thumb"></span></span>
+      <span>{{ t('optimizePath') }}</span>
+    </label>
 
-    <!-- Combined cleanup (Fix Colors + Remove White + Remove Doubles in one) -->
-    <button class="m-clean" :disabled="!hasData || cleaning" @click="cleanAll">
+    <!-- Autopilot: every cleanup tool of the desktop view in one go
+         (autopilot.js, exactly the same steps). -->
+    <button class="m-clean" :disabled="!hasData || cleaning" @click="runAutopilotNow">
       <span v-if="cleaning" class="m-spinner"></span>
-      <span>{{ cleaning ? t('cleaning') : (flash || t('cleanAll')) }}</span>
+      <!-- Wrench, as on the desktop: it repairs the file. -->
+      <svg v-else class="m-clean-icon" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"
+           fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L4 17l3 3 5.3-5.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.4-.6-.6-2.4z" />
+      </svg>
+      <span>{{ cleaning ? t('cleaning') : (flash || t('autopilot')) }}</span>
     </button>
 
     <!-- Time estimate + breakdown + download -->
@@ -124,7 +126,8 @@ import { ref, computed, watch, onMounted } from 'vue'
 const BASE = import.meta.env.BASE_URL
 import { ensureImageInk, getImageInk } from '../imageInk'
 import { loadProfiles, speedsFor, hasThicknessChoice, familyDetail } from '../profiles'
-import { buildToolpath, fixColors, removeWhite, computeDoubleRemoval, PATH_ORDER_ALGORITHMS } from '../toolpath'
+import { buildToolpath } from '../toolpath'
+import { runAutopilot } from '../autopilot'
 import { getStoredViewSettings, setStoredViewSetting } from '../viewSettings'
 import { t } from '../translations'
 import ProfileDropdown from './ProfileDropdown.vue'
@@ -150,18 +153,13 @@ const selectedThickness = ref(null)
 
 const data = ref(null)          // current (edited) extraction objects
 
-// Path-order algorithm - selectable for debugging/comparison, see toolpath.js.
-const PATH_ORDER_LABEL_KEY = { file: 'pathOrderFile', nn: 'pathOrderNn', '2opt': 'pathOrder2opt' }
-const pathOrderOptions = computed(() =>
-  PATH_ORDER_ALGORITHMS.map((id) => ({ id, name: t(PATH_ORDER_LABEL_KEY[id]) })))
-// Shared with the desktop sidebar's storage key, so the choice made on one
-// layout still shows up after switching to the other.
+// "Optimieren": on = the standard order ('nn'), off = file order. Shared with
+// the desktop sidebar's storage key, so the choice carries over.
 const selectedPathOrderId = ref(getStoredViewSettings().pathOrder)
-const selectedPathOrder = computed(() =>
-  pathOrderOptions.value.find((o) => o.id === selectedPathOrderId.value))
-const selectPathOrder = (opt) => {
-  selectedPathOrderId.value = opt.id
-  setStoredViewSetting('pathOrder', opt.id)
+const optimizeOn = computed(() => selectedPathOrderId.value !== 'file')
+const setOptimize = (on) => {
+  selectedPathOrderId.value = on ? 'nn' : 'file'
+  setStoredViewSetting('pathOrder', selectedPathOrderId.value)
 }
 
 const hasData = computed(() => Array.isArray(data.value) && data.value.length > 0)
@@ -201,11 +199,13 @@ const stats = computed(() => {
 })
 const hasStats = computed(() => !!stats.value && stats.value.totalTime > 0)
 
+// Same format as the desktop: M:SS, or H:MM:SS past the hour.
 const fmtTime = (sec) => {
   if (!sec || sec <= 0) return '--:--'
-  const m = Math.floor(sec / 60)
-  const s = Math.floor(sec % 60)
-  return `${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`
+  const total = Math.floor(sec)
+  const h = Math.floor(total / 3600), m = Math.floor((total % 3600) / 60), s = total % 60
+  const ss = String(s).padStart(2, '0')
+  return h > 0 ? `${h}:${String(m).padStart(2, '0')}:${ss}` : `${m}:${ss}`
 }
 const formattedTime = computed(() => fmtTime(stats.value?.totalTime))
 
@@ -261,35 +261,25 @@ const uploadFile = async (file) => {
   }
 }
 
-// ── Combined cleanup: Fix Colors → Remove White → Remove Doubles ─────────────
+// ── Autopilot ─────────────────────────────────────────────────────────────────
+// Says "Optimiert", with the time it saved when there is any.
 const showFlash = (text) => {
   flash.value = text
-  setTimeout(() => { flash.value = '' }, 1600)
+  setTimeout(() => { flash.value = '' }, 4000)
 }
 
-const cleanAll = () => {
+const runAutopilotNow = () => {
   if (!hasData.value || cleaning.value) return
   cleaning.value = true
+  const before = stats.value?.totalTime || 0
   // Defer so the spinner paints before the (synchronous) work runs.
   setTimeout(() => {
-    let n = 0
-    let d = data.value
-
-    const fixed = fixColors(d)
-    for (let i = 0; i < fixed.length; i++) if (fixed[i] !== d[i]) n++
-    d = fixed
-
-    const beforeWhite = d.length
-    d = removeWhite(d)
-    n += beforeWhite - d.length
-
-    const res = computeDoubleRemoval(d)
-    if (res.removed.length) { n += res.removed.length; d = res.data }
-
-    data.value = d
+    const alignCorner = getStoredViewSettings().alignCorner !== false
+    data.value = runAutopilot(data.value, { alignCorner }).data
     cleaning.value = false
-    showFlash(n > 0 ? t('cleanAllDone', { n }) : t('cleanAllNone'))
-  }, 0)
+    const saved = before - (stats.value?.totalTime || 0)
+    showFlash(saved >= 1 ? `${t('autopilotDone')} · −${fmtTime(saved)}` : `${t('autopilotDone')} ✓`)
+  }, 30)
 }
 
 // ── Download (current, edited drawing → PDF, built locally) ───────────────────
@@ -397,6 +387,40 @@ onMounted(async () => {
 /* Dropdowns stack */
 .m-fields { display: flex; flex-direction: column; gap: 12px; }
 
+/* "Optimieren" switch - same look as the desktop sidebar's switches. */
+.m-switch {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 2px;
+  font-size: 15px;
+  cursor: pointer;
+}
+.m-switch input { position: absolute; opacity: 0; width: 0; height: 0; }
+.m-switch-track {
+  position: relative;
+  flex-shrink: 0;
+  width: 40px;
+  height: 22px;
+  border-radius: 11px;
+  background: var(--ctrl-border);
+  transition: background 0.2s ease;
+}
+.m-switch-thumb {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
+  transition: transform 0.2s ease;
+}
+.m-switch input:checked + .m-switch-track { background: var(--brand-2); }
+.m-switch input:checked + .m-switch-track .m-switch-thumb { transform: translateX(18px); }
+.m-switch input:focus-visible + .m-switch-track { outline: 2px solid var(--brand-2); outline-offset: 2px; }
+
 /* Combined cleanup button */
 .m-clean {
   display: flex;
@@ -415,6 +439,7 @@ onMounted(async () => {
   transition: background 0.2s;
 }
 .m-clean:hover:not(:disabled) { background: var(--ctrl-hover); }
+.m-clean-icon { display: block; flex-shrink: 0; }
 .m-clean:disabled { opacity: 0.5; cursor: default; }
 .m-spinner {
   width: 16px;
@@ -439,10 +464,11 @@ onMounted(async () => {
   gap: 4px;
 }
 .m-time {
-  font-size: 44px;
+  /* The app's own face with tabular figures, like the desktop's time - the
+     monospace Courier looked out of place. */
+  font-size: 46px;
   font-weight: 700;
-  font-family: 'Courier New', monospace;
-  letter-spacing: 2px;
+  line-height: 1.1;
   color: var(--text-strong);
   font-variant-numeric: tabular-nums;
 }
