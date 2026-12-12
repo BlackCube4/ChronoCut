@@ -163,15 +163,18 @@ function buildFp(subs, fill) {
   return path.length ? { type: 'fp', fill, path } : null
 }
 
-function pushStrokes(objects, subs, color, pid) {
+// `alpha` (0..1) is only set when the line is not fully opaque - the
+// transparency tool (toolpath.js detectTransparency) looks for it.
+function pushStrokes(objects, subs, color, pid, alpha = 1) {
+  const a = alpha < 0.999 ? { alpha: r3(alpha) } : null
   for (const segs of subs) {
     for (const s of segs) {
       if (s[0] === 'l') {
         objects.push({ type: 'l', x1: nx(s[1][0]), y1: ny(s[1][1]), x2: nx(s[2][0]), y2: ny(s[2][1]),
-                       color, pid })
+                       color, pid, ...a })
       } else {
         objects.push({ type: 'c', x1: nx(s[1][0]), y1: ny(s[1][1]), x2: nx(s[2][0]), y2: ny(s[2][1]),
-                       x3: nx(s[3][0]), y3: ny(s[3][1]), x4: nx(s[4][0]), y4: ny(s[4][1]), color, pid })
+                       x3: nx(s[3][0]), y3: ny(s[3][1]), x4: nx(s[4][0]), y4: ny(s[4][1]), color, pid, ...a })
       }
     }
   }
@@ -356,6 +359,7 @@ function walkPage(pdfjs, page, opList, vpT, fontCache, state, objects, onImage) 
     ctm: vpT, stroke: '#000000', fill: '#000000', font: null, fontSize: 0, fontDir: 1,
     charSpacing: 0, wordSpacing: 0, hScale: 1, leading: 0, rise: 0, mode: 0,
     tm: IDENT, x: 0, y: 0, lineX: 0, lineY: 0, fontMatrix: [0.001, 0, 0, 0.001, 0, 0],
+    strokeAlpha: 1, fillAlpha: 1,
   }
   const stack = []
   // paint op -> [fill, stroke, close]
@@ -368,8 +372,11 @@ function walkPage(pdfjs, page, opList, vpT, fontCache, state, objects, onImage) 
 
   const paint = (subs, doFill, doStroke) => {
     if (!subs.length) return
-    if (doFill && g.fill) { const fp = buildFp(subs, g.fill); if (fp) objects.push(fp) }
-    if (doStroke && g.stroke) { state.pid++; pushStrokes(objects, subs, g.stroke, state.pid) }
+    if (doFill && g.fill) {
+      const fp = buildFp(subs, g.fill)
+      if (fp) objects.push(g.fillAlpha < 0.999 ? { ...fp, alpha: r3(g.fillAlpha) } : fp)
+    }
+    if (doStroke && g.stroke) { state.pid++; pushStrokes(objects, subs, g.stroke, state.pid, g.strokeAlpha) }
   }
 
   const moveText = (x, y) => { g.x = g.lineX += x; g.y = g.lineY += y }
@@ -418,6 +425,12 @@ function walkPage(pdfjs, page, opList, vpT, fontCache, state, objects, onImage) 
         if (a?.[0] && a[0].length === 6) g.ctm = mul(Array.from(a[0]), g.ctm)
         break
       case OPS.paintFormXObjectEnd: if (stack.length) g = stack.pop(); break
+      case OPS.setGState:                       // opacity: CA = stroke, ca = fill
+        for (const [k, v] of a[0] || []) {
+          if (k === 'CA' && typeof v === 'number') g.strokeAlpha = v
+          if (k === 'ca' && typeof v === 'number') g.fillAlpha = v
+        }
+        break
       case OPS.setStrokeRGBColor: g.stroke = typeof a[0] === 'string' ? a[0] : null; break
       case OPS.setFillRGBColor: g.fill = typeof a[0] === 'string' ? a[0] : null; break
       case OPS.setStrokeColorN: case OPS.setStrokeTransparent: g.stroke = null; break
@@ -633,10 +646,10 @@ async function extractSvg(pdfjs, data, opts) {
   for (const op of svg.ops) {
     if (op.kind === 'fill') {
       const fp = buildFp(op.subs, op.color)
-      if (fp) objects.push(fp)
+      if (fp) objects.push(op.alpha < 0.999 ? { ...fp, alpha: r3(op.alpha) } : fp)
     } else if (op.kind === 'stroke') {
       state.pid++
-      pushStrokes(objects, op.subs, op.color, state.pid)
+      pushStrokes(objects, op.subs, op.color, state.pid, op.alpha ?? 1)
     } else if (op.kind === 'image') {
       try {
         const e = svgImageEntry(op)

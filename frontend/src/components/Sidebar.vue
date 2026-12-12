@@ -482,18 +482,19 @@ const bottomButtonsRef = ref(null)
 
 // In the order they're usually needed - and the order the Autopilot runs them
 // in (ThreeViewer AUTOPILOT_STEPS must match): strip what doesn't belong first
-// (watermark, white), then fix colours so the overlap check sees the real
+// (watermark, white, transparency), then fix colours so the overlap check sees the real
 // cut/engrave split, drop extraction noise, remove overlaps, and only then join
 // - Remove Doubles rebuilds lines and would split joined paths again.
-const EDIT_ACTIONS = ['watermarks', 'white', 'colors', 'tinysegs', 'doubles', 'joincurves']
+const EDIT_ACTIONS = ['watermarks', 'white', 'transparency', 'colors', 'tinysegs', 'doubles', 'joincurves']
 const EDIT_TIP = {
   doubles: 'tipRemoveDoubles', colors: 'tipFixColors', white: 'tipRemoveWhite', tinysegs: 'tipRemoveTinySegs',
-  joincurves: 'tipJoinCurves', watermarks: 'tipRemoveWatermarks',
+  joincurves: 'tipJoinCurves', watermarks: 'tipRemoveWatermarks', transparency: 'tipRemoveTransparency',
 }
 const EDIT_CFG = {
   doubles:    { idle: 'removeDoubles',    armed: 'doublesArmedN',     none: 'noDoubles',        done: 'doublesDone' },
   colors:     { idle: 'fixColors',        armed: 'colorsArmedN',      none: 'colorsNone',       done: 'colorsDone' },
   white:      { idle: 'removeWhite',      armed: 'whiteArmedN',       none: 'whiteNone',        done: 'whiteDone' },
+  transparency: { idle: 'removeTransparency', armed: 'transparencyArmedN', none: 'transparencyNone', done: 'transparencyDone' },
   watermarks: { idle: 'removeWatermarks', armed: 'watermarksArmedN',  none: 'watermarksNone',   done: 'watermarksDone' },
   tinysegs:   { idle: 'removeTinySegs',   armed: 'tinySegsArmedN',    none: 'tinySegsNone',     done: 'tinySegsDone' },
   joincurves: { idle: 'joinCurves',       armed: 'joinCurvesArmedN',  none: 'joinCurvesNone',   done: 'joinCurvesDone' },

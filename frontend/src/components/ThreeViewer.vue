@@ -28,7 +28,7 @@ import { ref, onMounted, onBeforeUnmount } from 'vue'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import * as THREE from 'three'
 import eventBus from '../eventBus'
-import { buildToolpath, isGreen, isRasterColor, categorize, SPEED_MM_S, fixColors, computeDoubleRemoval, rotateData, removeWhite, detectFixColors, detectRemoveWhite, detectTinySegments, removeTinySegments, detectJoinCurves, joinCurves, detectWatermarks, removeWatermarks, alignTopLeft, rampSegments, annotateRuns, movePolyline, accelFor, cornerPenaltyFor, forcedStopsFor, moveExtraTime, DEFAULT_PATH_ORDER, dist, setTessellationTolerance, RASTER_BITMAP_MARK } from '../toolpath'
+import { buildToolpath, isGreen, isRasterColor, categorize, SPEED_MM_S, fixColors, computeDoubleRemoval, rotateData, removeWhite, detectFixColors, detectRemoveWhite, detectTinySegments, removeTinySegments, detectJoinCurves, joinCurves, detectTransparency, removeTransparency, detectWatermarks, removeWatermarks, alignTopLeft, rampSegments, annotateRuns, movePolyline, accelFor, cornerPenaltyFor, forcedStopsFor, moveExtraTime, DEFAULT_PATH_ORDER, dist, setTessellationTolerance, RASTER_BITMAP_MARK } from '../toolpath'
 import { getStoredDark } from '../theme'
 import { getStoredViewSettings, TESSELLATION_TOL_BY_KEY } from '../viewSettings'
 import { ensureImageInk, getImageInk, grayImageUrl } from '../imageInk'
@@ -704,6 +704,7 @@ const handleEditDetect = ({ action }) => {
   if (action === 'doubles')      { const r = computeDoubleRemoval(currentData); segs = r.removed; count = r.removed.length }
   else if (action === 'colors')  { const r = detectFixColors(currentData);      segs = r.segs;    count = r.count }
   else if (action === 'white')   { const r = detectRemoveWhite(currentData);     segs = r.segs;    count = r.count }
+  else if (action === 'transparency') { const r = detectTransparency(currentData); segs = r.segs; count = r.count }
   else if (action === 'tinysegs') { const r = detectTinySegments(currentData);   segs = r.segs;    count = r.count }
   else if (action === 'joincurves') { const r = detectJoinCurves(currentData);  segs = r.segs;    count = r.count }
   else if (action === 'watermarks') { const r = detectWatermarks(currentData);  segs = r.segs;    count = r.count }
@@ -725,6 +726,7 @@ const runEdit = (action, data) => {
     for (let i = 0; i < fixed.length; i++) if (fixed[i] !== data[i]) count++
     return { data: count ? fixed : data, count }
   }
+  if (action === 'transparency') return removeTransparency(data)
   if (action === 'white') {
     const d = removeWhite(data)
     return { data: d, count: data.length - d.length }
@@ -770,7 +772,7 @@ const handleEditApply = ({ action }) => {
 // not only after a watermark came off: plenty of files sit right on the page
 // edge (e.g. a frame drawn on the sheet border), and a later step (Remove
 // White) may have taken away the outermost object.
-const AUTOPILOT_STEPS = ['watermarks', 'white', 'colors', 'tinysegs', 'doubles', 'joincurves']
+const AUTOPILOT_STEPS = ['watermarks', 'white', 'transparency', 'colors', 'tinysegs', 'doubles', 'joincurves']
 const AUTOPILOT_MAX_ROUNDS = 6
 
 const handleAutopilot = () => {

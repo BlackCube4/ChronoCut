@@ -967,6 +967,34 @@ export function detectRemoveWhite(data, lumThreshold = WHITE_LUM) {
   return { count, segs }
 }
 
+// ── Transparenz entfernen ─────────────────────────────────────────────────────
+// Lines/fills that are not fully opaque (pdf/extract.js sets o.alpha from the
+// PDF graphics state or SVG opacity). Users regularly export with e.g. 98 %
+// opacity by accident, and such jobs went wrong at the laser. The PDF export
+// always writes everything opaque; this tool shows where it happens and makes
+// it explicit.
+export function detectTransparency(data) {
+  let count = 0
+  const segs = []
+  for (const o of data) {
+    if (!(o.alpha < 1)) continue
+    if (o.type === 'l' || o.type === 'c') { count++; segs.push(...strokeSegs(o)) }
+    else if (o.type === 'fp') { count++; segs.push(...fpSegs(o.path)) }
+  }
+  return { count, segs }
+}
+
+export function removeTransparency(data) {
+  let count = 0
+  const out = data.map((o) => {
+    if (!(o.alpha < 1)) return o
+    count++
+    const { alpha, ...rest } = o   // eslint-disable-line no-unused-vars
+    return rest
+  })
+  return { data: count ? out : data, count }
+}
+
 // ── Remove Tiny Segments ──────────────────────────────────────────────────────
 // Sub-0.005mm lines/curves are pure extraction noise (stray near-zero-length
 // pieces some SVG/PDF sources leave behind) - real detail never gets that

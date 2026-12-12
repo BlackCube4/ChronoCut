@@ -9,8 +9,10 @@
 // Illustrator exports); inheritance; display:none / visibility:hidden.
 // <text>/<tspan> come out as 'text' ops (positions, font, colour); the caller
 // sets them with the PDF standard fonts and converts them to outlines.
+// opacity / stroke-opacity / fill-opacity are carried as `alpha` (group
+// opacity multiplied down the tree), so the transparency tool can find them.
 // Not supported: gradients and patterns as paint (skipped), clipping, masks,
-// opacity, text on a path.
+// text on a path.
 
 // ── Small helpers ────────────────────────────────────────────────────────────
 const IDENT = [1, 0, 0, 1, 0, 0]
@@ -163,7 +165,17 @@ function parseCss(text) {
 }
 
 const STYLE_PROPS = ['fill', 'stroke', 'fill-rule', 'display', 'visibility', 'color',
-  'font-size', 'font-family', 'font-weight', 'font-style', 'text-anchor']
+  'font-size', 'font-family', 'font-weight', 'font-style', 'text-anchor',
+  'opacity', 'stroke-opacity', 'fill-opacity']
+
+// "0.5" or "50%" -> 0..1; anything unreadable counts as opaque.
+const opacity = (v) => {
+  if (v == null) return 1
+  const s = String(v).trim()
+  const n = parseFloat(s)
+  if (!Number.isFinite(n)) return 1
+  return Math.min(1, Math.max(0, s.endsWith('%') ? n / 100 : n))
+}
 
 function ownStyle(el, rules) {
   const st = {}
@@ -408,6 +420,8 @@ export function parseSvg(text, { images = true } = {}) {
     if (depth > 64) return
     const own = ownStyle(el, rules)
     const st = { ...inh, ...own }
+    // `opacity` is not inherited but fades the whole group: multiply it down.
+    st._opacity = (inh._opacity ?? 1) * opacity(own.opacity)
     if (own.display === 'none') return
     const local = el.attrs.transform ? mul(parseTransform(el.attrs.transform), m) : m
 
@@ -466,9 +480,10 @@ export function parseSvg(text, { images = true } = {}) {
     const fill = st.fill === undefined ? '#000000' : parseColor(st.fill, color)
     const stroke = st.stroke === undefined ? null : parseColor(st.stroke, color)
     if (fill && el.tag !== 'line') {
-      ops.push({ kind: 'fill', subs, color: fill, evenOdd: (st['fill-rule'] || '').trim() === 'evenodd' })
+      ops.push({ kind: 'fill', subs, color: fill, evenOdd: (st['fill-rule'] || '').trim() === 'evenodd',
+                 alpha: st._opacity * opacity(st['fill-opacity']) })
     }
-    if (stroke) ops.push({ kind: 'stroke', subs, color: stroke })
+    if (stroke) ops.push({ kind: 'stroke', subs, color: stroke, alpha: st._opacity * opacity(st['stroke-opacity']) })
   }
 
   // <text>: spans with optional absolute x/y, relative dx/dy, and their style.
