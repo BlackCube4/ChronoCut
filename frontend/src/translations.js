@@ -171,7 +171,8 @@ const messages = {
     customSpeed: 'x',
     apply: 'Übernehmen',
     // Download + breakdown
-    download: 'Herunterladen',
+    download: 'Speichern',
+    hints: 'Hinweise',
     estTime: 'Geschätzte Zeit',
     operation: 'Vorgang',
     distance: 'Strecke',
@@ -182,11 +183,10 @@ const messages = {
     opTravel: 'Leerwege',
     opOther: 'Sonstiges',
     total: 'Gesamt',
-    smallPartsNote: '⚠ {n} Teile: Entnehmen & Aussortieren kostet zusätzlich ~{time}.',
-    tinyPartsNote: '⚠ {n} winzige Teile (< 1,5 × 0,8 cm) können durchs Gitter fallen. Das Bergen kostet Zeit.',
+    smallPartsNote: '{n} Teile: Entnehmen und Aussortieren kostet zusätzlich Zeit.',
+    tinyPartsNote: '{n} winzige Teile (< 1,5 × 0,8 cm) können durchs Gitter fallen. Das Bergen kostet Zeit.',
     showParts: 'im Viewer anzeigen',
     hideParts: 'ausblenden',
-    colorImagesNote: 'ℹ {n} farbige(s) Bild(er): wird in Graustufen als Rastergravur gelasert, nicht geschnitten.',
   },
   en: {
     // Sidebar
@@ -332,7 +332,8 @@ const messages = {
     customSpeed: 'x',
     apply: 'Apply',
     // Download + breakdown
-    download: 'Download',
+    download: 'Save',
+    hints: 'Notes',
     estTime: 'Estimated time',
     operation: 'Operation',
     distance: 'Distance',
@@ -343,11 +344,10 @@ const messages = {
     opTravel: 'Travel',
     opOther: 'Other',
     total: 'Total',
-    smallPartsNote: '⚠ {n} parts: removing & sorting adds ~{time}.',
-    tinyPartsNote: '⚠ {n} tiny parts (< 1.5 × 0.8 cm) may fall through the grid. Retrieving them takes time.',
+    smallPartsNote: '{n} parts: removing and sorting them adds time.',
+    tinyPartsNote: '{n} tiny parts (< 1.5 × 0.8 cm) may fall through the grid. Retrieving them takes time.',
     showParts: 'show in viewer',
     hideParts: 'hide',
-    colorImagesNote: 'ℹ {n} colour image(s): engraved in grayscale as a raster, not cut.',
   },
 }
 

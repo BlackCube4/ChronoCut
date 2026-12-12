@@ -110,8 +110,8 @@
         </tfoot>
       </table>
 
-      <p v-if="showWarning" class="m-warn">{{ warningText }}</p>
-      <p v-if="showTinyWarning" class="m-warn">{{ tinyText }}</p>
+      <p v-if="showWarning" class="m-note">{{ warningText }}</p>
+      <p v-if="showTinyWarning" class="m-note">{{ tinyText }}</p>
 
       <button class="m-download" :disabled="!hasData" @click="handleDownload">
         {{ t('download') }}
@@ -222,12 +222,11 @@ const rows = computed(() => {
   ].filter((d) => d.len > 0.05).map((d) => ({ ...d, time: fmtTime(d.time) }))
 })
 
-// Warnings (same thresholds as the desktop download panel).
-const SECONDS_PER_SMALL_PART = 5
+// Hints (same thresholds as the desktop download panel; the handling time is
+// not shown there either).
 const smallParts = computed(() => stats.value?.smallParts || 0)
 const showWarning = computed(() => smallParts.value >= 10)
-const warningText = computed(() =>
-  t('smallPartsNote', { n: smallParts.value, time: fmtTime(smallParts.value * SECONDS_PER_SMALL_PART) }))
+const warningText = computed(() => t('smallPartsNote', { n: smallParts.value }))
 const tinyParts = computed(() => stats.value?.tinyParts || 0)
 const showTinyWarning = computed(() => tinyParts.value >= 1)
 const tinyText = computed(() => t('tinyPartsNote', { n: tinyParts.value }))
@@ -491,13 +490,13 @@ onMounted(async () => {
 }
 .m-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 8px; vertical-align: middle; }
 
-.m-warn {
+.m-note {
   width: 100%;
   margin: 4px 0 0;
   padding: 8px 10px;
   border-radius: 8px;
-  background: rgba(224, 168, 0, 0.12);
-  border: 1px solid rgba(224, 168, 0, 0.45);
+  background: var(--hover-bg);
+  border: 1px solid var(--ctrl-border);
   font-size: 12px;
   line-height: 1.35;
   color: var(--text-strong);

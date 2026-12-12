@@ -12,26 +12,29 @@
         :class="{ open: expanded }"
         :disabled="!hasStats"
         :aria-expanded="expanded"
-        :title="t('estTime')"
+        :title="hasHints ? `${t('estTime')}
+
+${warnTitle}` : t('estTime')"
         @click="expanded = !expanded"
       >
         <span class="est">
           <span class="est-label">{{ t('estTime') }}</span>
           <span class="est-value">{{ formattedTime }}</span>
+          <!-- What the last edit saved, for a moment (onTimeSaved). -->
+          <Transition name="saved">
+            <span v-if="savedChip" class="saved-chip">{{ savedChip }}</span>
+          </Transition>
         </span>
-        <span class="est-caret" aria-hidden="true">▾</span>
+        <!-- The breakdown also holds the hints (parts to sort, tiny parts); a
+             small dot on the caret says there are some. One control for both
+             - a separate hint button opened the very same panel. -->
+        <span class="est-caret-wrap">
+          <span class="est-caret" aria-hidden="true">▾</span>
+          <span v-if="hasHints" class="est-dot" :aria-label="t('hints')"></span>
+        </span>
       </button>
 
-      <!-- Warning badge. Clicking it opens the breakdown, where the actual
-           notes live (a tooltip alone is easy to miss and can't be acted on). -->
-      <button
-        v-if="showWarning || showTinyWarning || showColorNote"
-        class="warn-badge"
-        :title="warnTitle"
-        @click="expanded = true"
-      >⚠</button>
-
-      <!-- Icon-only. The "Herunterladen" label was the single widest thing in
+      <!-- Icon-only. The "Speichern" label was the single widest thing in
            the dock; the tooltip and aria-label carry the name, and the app
            already relies on icon-plus-tooltip for the view controls. -->
       <button
@@ -131,7 +134,6 @@
           </div>
 
           <p v-if="showWarning" class="warn-note">{{ warningText }}</p>
-          <p v-if="showColorNote" class="warn-note">{{ colorText }}</p>
           <button
             v-if="showTinyWarning"
             class="warn-note tiny"
@@ -219,17 +221,43 @@ const fmtTime = (sec) => {
 // mm, switching to metres once it gets long.
 const fmtDist = (mm) => (mm >= 1000 ? `${(mm / 1000).toFixed(2)} m` : `${Math.round(mm)} mm`)
 
-const formattedTime = computed(() => fmtTime(stats.value?.totalTime))
+// While counting down after an edit: the number shown in between.
+const animTime = ref(null)
+const formattedTime = computed(() => fmtTime(animTime.value ?? stats.value?.totalTime))
 
-// Handling-time warning: many cut-out parts cost real time the machine estimate
+// An edit made the job shorter (ThreeViewer 'time-saved'): count down from the
+// old time to the new one and show the difference for a moment.
+const savedChip = ref('')
+let animRaf = 0, animEnd = null, chipTimer = null
+const SAVED_ANIM_MS = 900
+const onTimeSaved = ({ from, to }) => {
+  cancelAnimationFrame(animRaf)
+  clearTimeout(animEnd)
+  const t0 = performance.now()
+  const step = (now) => {
+    const k = Math.min(1, (now - t0) / SAVED_ANIM_MS)
+    animTime.value = from + (to - from) * (1 - (1 - k) ** 3)   // ease-out
+    if (k < 1) animRaf = requestAnimationFrame(step)
+    else animTime.value = null
+  }
+  animRaf = requestAnimationFrame(step)
+  animEnd = setTimeout(() => { animTime.value = null }, SAVED_ANIM_MS + 300)   // hidden tab: no frames
+  savedChip.value = `−${fmtTime(from - to)}`
+  clearTimeout(chipTimer)
+  chipTimer = setTimeout(() => { savedChip.value = '' }, 4000)
+}
+
+// Handling hint: many cut-out parts cost real time the machine estimate
 // ignores - each must be removed by hand. Driven by the COUNT, not the size.
-const SMALL_PARTS_WARN = 10        // warn from this many parts on
+// The extra time is still estimated (handlingTime) but no longer shown: as a
+// number it read like part of the job time.
+const SMALL_PARTS_WARN = 10        // hint from this many parts on
 const SECONDS_PER_SMALL_PART = 5   // ~ removal time per part
 
 const smallParts = computed(() => stats.value?.smallParts || 0)
+const handlingTime = computed(() => smallParts.value * SECONDS_PER_SMALL_PART)   // eslint-disable-line no-unused-vars
 const showWarning = computed(() => smallParts.value >= SMALL_PARTS_WARN)
-const warningText = computed(() =>
-  t('smallPartsNote', { n: smallParts.value, time: fmtTime(smallParts.value * SECONDS_PER_SMALL_PART) }))
+const warningText = computed(() => t('smallPartsNote', { n: smallParts.value }))
 
 // Grid-fall warning: very small parts can drop through the bed grid; clicking the
 // note highlights them in the viewer (off by default - only when the user checks).
@@ -238,22 +266,17 @@ const tinyParts = computed(() => stats.value?.tinyParts || 0)
 const showTinyWarning = computed(() => tinyParts.value >= TINY_PARTS_WARN)
 const tinyText = computed(() => t('tinyPartsNote', { n: tinyParts.value }))
 
+// The viewer shows them like a tool's preview and reports back whether they
+// are on screen ('tiny-highlight-shown') - closing the bar there (✕ / Esc) or
+// opening a tool's preview turns this off too.
 const tinyHighlight = ref(false)
-const toggleTinyHighlight = () => {
-  tinyHighlight.value = !tinyHighlight.value
-  eventBus.emit('tiny-highlight-changed', tinyHighlight.value)
-}
+const toggleTinyHighlight = () => eventBus.emit('tiny-highlight-changed', !tinyHighlight.value)
+const onTinyShown = (on) => { tinyHighlight.value = !!on }
 
-// Colour images: the driver engraves them in grayscale, it never cuts them. A
-// common surprise (a drawing pasted in as a screenshot), so it's pointed out.
-const colorImages = computed(() => stats.value?.colorImages || 0)
-const showColorNote = computed(() => colorImages.value > 0)
-const colorText = computed(() => t('colorImagesNote', { n: colorImages.value }))
-
-// Combined tooltip for the warning badge (every active note).
+// Hints in the breakdown, and their text for the time button's tooltip.
+const hasHints = computed(() => showWarning.value || showTinyWarning.value)
 const warnTitle = computed(() =>
-  [showWarning.value ? warningText.value : null, showTinyWarning.value ? tinyText.value : null,
-   showColorNote.value ? colorText.value : null]
+  [showWarning.value ? warningText.value : null, showTinyWarning.value ? tinyText.value : null]
     .filter(Boolean).join('\n'))
 
 // One row per operation type that has any length. Colours mirror the viewer.
@@ -318,12 +341,19 @@ const onWindowResize = () => { if (expanded.value) positionMenu() }
 
 onMounted(() => {
   eventBus.on('toolpath-stats', onStats)
+  eventBus.on('time-saved', onTimeSaved)
+  eventBus.on('tiny-highlight-shown', onTinyShown)
   eventBus.on('lines-updated', onLinesUpdated)
   document.addEventListener('pointerdown', onDocClick, true)
   window.addEventListener('resize', onWindowResize)
 })
 onBeforeUnmount(() => {
   eventBus.off('toolpath-stats', onStats)
+  eventBus.off('time-saved', onTimeSaved)
+  eventBus.off('tiny-highlight-shown', onTinyShown)
+  cancelAnimationFrame(animRaf)
+  clearTimeout(animEnd)
+  clearTimeout(chipTimer)
   eventBus.off('lines-updated', onLinesUpdated)
   document.removeEventListener('pointerdown', onDocClick, true)
   window.removeEventListener('resize', onWindowResize)
@@ -391,6 +421,7 @@ onBeforeUnmount(() => {
 .est-toggle.open .est-caret { transform: rotate(180deg); }
 
 .est {
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
@@ -420,32 +451,45 @@ onBeforeUnmount(() => {
   white-space: nowrap;
 }
 
-/* ── Warnings ──────────────────────────────────────────────────────────── */
-.warn-badge {
-  flex-shrink: 0;
-  width: 28px;
-  height: 28px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 0;
-  border: none;
-  border-radius: 8px;
-  background: rgba(224, 168, 0, 0.14);
-  color: #d99500;
-  font-size: 16px;
-  line-height: 1;
-  cursor: pointer;
-  transition: background 0.2s ease;
+/* Time saved by the last edit: a small green chip above the figure. */
+.saved-chip {
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 6px);
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: #2e9e4f;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  pointer-events: none;
 }
-.warn-badge:hover { background: rgba(224, 168, 0, 0.28); }
+.saved-enter-active, .saved-leave-active { transition: opacity 0.3s ease, transform 0.3s ease; }
+.saved-enter-from { opacity: 0; transform: translateY(4px); }
+.saved-leave-to { opacity: 0; transform: translateY(-4px); }
+
+/* ── Hints ─────────────────────────────────────────────────────────────── */
+/* Dot on the caret: the breakdown holds hints. */
+.est-caret-wrap { position: relative; display: flex; }
+.est-dot {
+  position: absolute;
+  top: -5px;
+  right: -5px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--brand-2);
+  box-shadow: 0 0 0 2px var(--panel-bg);
+}
 
 .warn-note {
   margin: 8px 0 0;
   padding: 7px 9px;
   border-radius: 7px;
-  background: rgba(224, 168, 0, 0.12);
-  border: 1px solid rgba(224, 168, 0, 0.45);
+  background: var(--hover-bg);
+  border: 1px solid var(--ctrl-border);
   color: var(--text-strong);
   font-size: 11.5px;
   line-height: 1.35;
@@ -460,18 +504,18 @@ onBeforeUnmount(() => {
   cursor: pointer;
   font-family: inherit;
 }
-.warn-note.tiny:hover { background: rgba(224, 168, 0, 0.2); }
+.warn-note.tiny:hover { background: var(--ctrl-hover); }
 .warn-note.tiny.active {
-  background: rgba(255, 140, 0, 0.18);
-  border-color: #ff8c00;
+  background: var(--hl-soft);
+  border-color: var(--hl);
 }
 .warn-action {
   align-self: flex-start;
   font-weight: 600;
-  color: #d99500;
+  color: var(--brand-2);
   text-decoration: underline;
 }
-.warn-note.tiny.active .warn-action { color: #ff8c00; }
+.warn-note.tiny.active .warn-action { color: var(--hl-text); }
 
 /* ── Breakdown panel ───────────────────────────────────────────────────
    Flush against the TOP OF THE DOCK, not floating above it with a gap, and
