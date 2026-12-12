@@ -24,6 +24,9 @@ export const DEFAULT_VIEW_SETTINGS = {
   // Manager DISPLAYS, and how long the machine actually takes (calibration.js
   // REALITY). Default is the real one - that is what the job costs in practice.
   showMachineEstimate: false,
+  // Autopilot and Remove Watermarks move the drawing 5 mm from the top-left
+  // bed corner. Off: it stays where the file put it.
+  alignCorner: true,
 }
 
 // Curve-fidelity presets (mm bezier-flatness tolerance) - the single source

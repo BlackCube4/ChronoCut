@@ -1076,10 +1076,10 @@ export function alignTopLeft(data, margin = WATERMARK_MARGIN) {
   return data.map((o) => (o.type === 'mbox' ? o : translateObj(o, dx, dy)))
 }
 
-export function removeWatermarks(data, margin = WATERMARK_MARGIN) {
+export function removeWatermarks(data, margin = WATERMARK_MARGIN, align = true) {
   const kept = data.filter((o) => !o.wm)
   const count = data.length - kept.length
-  return { data: count > 0 ? alignTopLeft(kept, margin) : data, count }
+  return { data: count > 0 ? (align ? alignTopLeft(kept, margin) : kept) : data, count }
 }
 
 // ── Kurven verbinden (join + smooth) ──────────────────────────────────────────

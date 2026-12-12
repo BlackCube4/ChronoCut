@@ -120,6 +120,16 @@
         </button>
       </div>
 
+      <!-- Autopilot / Remove Watermarks move the drawing 5 mm from the
+           top-left bed corner; off keeps it where the file put it. -->
+      <div class="custom-switch-row align-switch-row" :title="t('tipAlignCorner')">
+        <label class="custom-switch">
+          <input type="checkbox" v-model="alignCorner" @change="onAlignCornerChange" />
+          <span class="custom-switch-track"><span class="custom-switch-thumb"></span></span>
+          <span class="opt-text">{{ t('alignCorner') }}</span>
+        </label>
+      </div>
+
       <!-- Teleported to the app's portal root so the sidebar's own overflow
            clipping and stacking context can't trap it - same reason as every
            other portal in the app. Unlike those, this one is a MODAL: its
@@ -320,6 +330,13 @@ const selectDpi = (opt) => {
   dpi.value = opt.dpi
   emitSpeeds()
 }
+// "An Ecke ausrichten" - sticky like the view settings, read by ThreeViewer.
+const alignCorner = ref(getStoredViewSettings().alignCorner !== false)
+const onAlignCornerChange = () => {
+  setStoredViewSetting('alignCorner', alignCorner.value)
+  eventBus.emit('align-corner-changed', alignCorner.value)
+}
+
 const onCustomModeChange = () => {
   setStoredCustomProfile({ customMode: customMode.value })
   emitSpeeds()
@@ -732,6 +749,7 @@ onBeforeUnmount(() => {
    the sidebar. */
 .custom-toggle-group { margin-top: 14px; }
 
+.align-switch-row { margin-top: 6px; }
 .custom-switch-row {
   display: flex;
   align-items: center;

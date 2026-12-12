@@ -67,6 +67,8 @@ let currentData = null
 // after that), which is what live-updates these while the page stays open.
 let optimizePath = restoredViewSettings.pathOrder    // algorithm id: 'file' | 'nn' | '2opt' (see toolpath.js)
 let rasterMode   = restoredViewSettings.rasterMode   // 'lines' (scan lines) | 'block' (filled) | 'outline'
+// Autopilot / Remove Watermarks align the drawing 5 mm from the corner (sidebar switch)
+let alignCorner  = restoredViewSettings.alignCorner !== false
 let debugColors  = restoredViewSettings.debugColors  // colour every segment randomly (to count them)
 let showTravel   = restoredViewSettings.showTravel   // draw the dotted "Leerwege" (travel) moves
 let speedGradient = restoredViewSettings.speedGradient // debug: colour segments by speed (accel debugging)
@@ -659,6 +661,10 @@ const handleOptimizeChanged = (algo) => {
   if (currentData) drawObjects(currentData)
 }
 
+// Sidebar switch: may Autopilot / Remove Watermarks move the drawing to the
+// corner? Only affects the next run, nothing is moved now.
+const handleAlignCornerChanged = (on) => { alignCorner = on !== false }
+
 // Raster regions: scan lines / filled block / outline-only block. Rebuilds geometry.
 const handleRasterModeChanged = (mode) => {
   rasterMode = (mode === 'block' || mode === 'outline') ? mode : 'lines'
@@ -735,7 +741,7 @@ const runEdit = (action, data) => {
     const d = removeTinySegments(data)
     return { data: d, count: data.length - d.length }
   }
-  if (action === 'watermarks') return removeWatermarks(data)   // also re-aligns to 5 mm
+  if (action === 'watermarks') return removeWatermarks(data, undefined, alignCorner)   // re-aligns to 5 mm if on
   if (action === 'joincurves') return joinCurves(data)
   return { data, count: 0 }
 }
@@ -808,7 +814,7 @@ const handleAutopilot = () => {
   const isJoinPid = (pid) => typeof pid === 'string' && pid[0] === 'j'
   const oldPaths = new Set(currentData.filter((o) => isJoinPid(o.pid)).map((o) => o.pid))
   join.paths = new Set(data.filter((o) => isJoinPid(o.pid) && !oldPaths.has(o.pid)).map((o) => o.pid)).size
-  const aligned = alignTopLeft(data)
+  const aligned = alignCorner ? alignTopLeft(data) : data
   const moved = aligned !== data
   data = aligned
   if (data !== currentData) pushUndo('autopilot', currentData)
@@ -1655,6 +1661,7 @@ onMounted(() => {
   eventBus.on('save_pdf_request',   handleDownloadRequest)
   eventBus.on('optimize-changed',   handleOptimizeChanged)
   eventBus.on('raster-mode-changed', handleRasterModeChanged)
+  eventBus.on('align-corner-changed', handleAlignCornerChanged)
   eventBus.on('tessellation-changed', handleTessellationChanged)
   eventBus.on('debug-colors-changed', handleDebugColorsChanged)
   eventBus.on('show-travel-changed', handleShowTravelChanged)
@@ -1689,6 +1696,7 @@ onBeforeUnmount(() => {
   eventBus.off('save_pdf_request',   handleDownloadRequest)
   eventBus.off('optimize-changed',   handleOptimizeChanged)
   eventBus.off('raster-mode-changed', handleRasterModeChanged)
+  eventBus.off('align-corner-changed', handleAlignCornerChanged)
   eventBus.off('tessellation-changed', handleTessellationChanged)
   eventBus.off('debug-colors-changed', handleDebugColorsChanged)
   eventBus.off('show-travel-changed', handleShowTravelChanged)
