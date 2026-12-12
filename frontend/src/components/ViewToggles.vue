@@ -221,6 +221,7 @@ const focusOptions = [
   { key: 'all',     label: 'focusAll' },
   { key: 'lasered', label: 'focusLasered' },
   { key: 'visible', label: 'focusVisible' },
+  { key: 'highlight', label: 'focusHighlight' },
 ]
 const tessOptions = [
   { key: 'normal', label: 'tessNormal', tol: TESSELLATION_TOL_BY_KEY.normal },

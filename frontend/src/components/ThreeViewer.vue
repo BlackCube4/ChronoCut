@@ -26,6 +26,9 @@
 <script setup>
 import { ref, onMounted, onBeforeUnmount } from 'vue'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
+import { LineSegments2 } from 'three/examples/jsm/lines/LineSegments2.js'
+import { LineSegmentsGeometry } from 'three/examples/jsm/lines/LineSegmentsGeometry.js'
+import { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js'
 import * as THREE from 'three'
 import eventBus from '../eventBus'
 import { buildToolpath, isGreen, isRasterColor, categorize, SPEED_MM_S, fixColors, computeDoubleRemoval, rotateData, removeWhite, detectFixColors, detectRemoveWhite, detectTinySegments, removeTinySegments, detectJoinCurves, joinCurves, detectTransparency, removeTransparency, detectWatermarks, removeWatermarks, alignTopLeft, rampSegments, annotateRuns, movePolyline, accelFor, cornerPenaltyFor, forcedStopsFor, moveExtraTime, DEFAULT_PATH_ORDER, dist, setTessellationTolerance, RASTER_BITMAP_MARK } from '../toolpath'
@@ -505,11 +508,14 @@ const handleImagesGrayChanged = (on) => {
 //              same framing a fresh upload already gets
 //   lasered  - only what the playback head has already burned
 //   visible  - only the colours that are not hidden via the breakdown panel
+//   highlight - what an analysing tool found (drawHighlight); with this mode
+//              chosen the view also flies there on every analysis
 //
 // A mode with nothing to show (nothing lasered yet, every colour hidden) falls
 // back to the full design rather than framing an empty box.
 const handleResetView = (mode) => {
-  const box = (mode === 'lasered' && lasedBox(pbTime))
+  const box = (mode === 'highlight' && highlightBox)
+           || (mode === 'lasered' && lasedBox(pbTime))
            || (mode === 'visible' && visibleContentBBox())
            || contentBox
            || bedBox()
@@ -714,7 +720,9 @@ const handleEditDetect = ({ action }) => {
   else if (action === 'tinysegs') { const r = detectTinySegments(currentData);   segs = r.segs;    count = r.count }
   else if (action === 'joincurves') { const r = detectJoinCurves(currentData);  segs = r.segs;    count = r.count }
   else if (action === 'watermarks') { const r = detectWatermarks(currentData);  segs = r.segs;    count = r.count }
-  drawHighlight(segs)
+  // Join Curves marks thousands of short pieces by nature - rings there would
+  // just be noise, the thick lines show the paths well enough.
+  drawHighlight(segs, { rings: action !== 'joincurves' })
   eventBus.emit('edit-result', { action, count, phase: 'detect' })
 }
 
@@ -831,22 +839,100 @@ const handleAutopilot = () => {
 const handleEditCancel = () => clearHighlight()
 
 // Magenta overlay over the removed pieces, drawn above everything else.
-const drawHighlight = (segs) => {
+// Three layers, so that even one 0,005 mm piece is found at a glance:
+//   1. the rest of the drawing is faded (a translucent sheet in bed colour);
+//   2. the pieces themselves in magenta, HL_LINE_PX wide on screen, so a line
+//      still reads as a line (its course, not just a position);
+//   3. only where the pieces are too short to see (< HL_RING_LEN_MM): a
+//      pulsing ring of FIXED SCREEN SIZE around the spot (pieces within
+//      HL_CLUSTER_MM merged into one), whatever the zoom.
+// All three are transparent-pass objects with an explicit renderOrder: the
+// lines used to be drawn in the opaque pass, i.e. BEFORE the sheet, and came
+// out greyed under it.
+// With the reset-view mode "Hervorgehobenes" the view flies to what was found.
+const HL_CLUSTER_MM = 4
+const HL_MAX_RINGS = 400       // beyond that the lines themselves are plenty visible
+const HL_RING_LEN_MM = 1       // pieces shorter than this get a ring
+const HL_LINE_PX = 3
+let highlightRings = null
+let highlightLineMat = null
+let highlightBox = null        // bbox of the highlighted pieces (reset-view 'highlight')
+const drawHighlight = (segs, { rings = true } = {}) => {
   clearHighlight()
   if (!segs || segs.length === 0) return
   const verts = []
   for (const s of segs) verts.push(s.x1, s.y1, 0, s.x2, s.y2, 0)
   if (!verts.length) return
-  const geo = new THREE.BufferGeometry()
-  geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(verts), 3))
-  const line = new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ color: 0xff00ff }))
-  line.position.z = 0.2   // above the toolpath line (z 0.05) and content
   highlightGroup = new THREE.Group()
+
+  const th = isDark ? THEME.dark : THEME.light
+  const fade = new THREE.Mesh(
+    new THREE.PlaneGeometry(cutterW * 3, cutterH * 3),
+    new THREE.MeshBasicMaterial({ color: th.bed, transparent: true, opacity: 0.7, depthTest: false }))
+  fade.position.set(cutterW / 2, -cutterH / 2, 0.15)
+  fade.renderOrder = 10
+  highlightGroup.add(fade)
+
+  const geo = new LineSegmentsGeometry()
+  geo.setPositions(verts)
+  highlightLineMat = new LineMaterial({ color: 0xff00ff, linewidth: HL_LINE_PX, transparent: true, depthTest: false })
+  highlightLineMat.resolution.set(canvWidth || 1, canvHeight || 1)
+  const line = new LineSegments2(geo, highlightLineMat)
+  line.position.z = 0.2   // above the toolpath line (z 0.05) and content
+  line.renderOrder = 11
   highlightGroup.add(line)
+
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity
+  for (const s of segs) {
+    minX = Math.min(minX, s.x1, s.x2); maxX = Math.max(maxX, s.x1, s.x2)
+    minY = Math.min(minY, s.y1, s.y2); maxY = Math.max(maxY, s.y1, s.y2)
+  }
+  // At least 20 mm across, so a single crumb does not zoom in endlessly.
+  const pad = (lo, hi) => { const c = (lo + hi) / 2, h = Math.max(10, (hi - lo) / 2 + 3); return [c - h, c + h] }
+  ;[minX, maxX] = pad(minX, maxX); [minY, maxY] = pad(minY, maxY)
+  highlightBox = { minX, maxX, minY, maxY }
+
+  // Spots: SHORT pieces in the same HL_CLUSTER_MM cell share one ring.
+  const cells = new Map()
+  for (const s of segs) {
+    if (Math.hypot(s.x2 - s.x1, s.y2 - s.y1) >= HL_RING_LEN_MM) continue
+    const mx = (s.x1 + s.x2) / 2, my = (s.y1 + s.y2) / 2
+    const k = `${Math.floor(mx / HL_CLUSTER_MM)}|${Math.floor(my / HL_CLUSTER_MM)}`
+    const c = cells.get(k)
+    if (c) { c.x += mx; c.y += my; c.n++ } else cells.set(k, { x: mx, y: my, n: 1 })
+  }
+  if (rings && cells.size > 0 && cells.size <= HL_MAX_RINGS) {
+    const pos = []
+    for (const c of cells.values()) pos.push(c.x / c.n, c.y / c.n, 0.25)
+    const pg = new THREE.BufferGeometry()
+    pg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pos), 3))
+    const mat = new THREE.ShaderMaterial({
+      transparent: true, depthTest: false,
+      uniforms: { uTime: { value: 0 }, uSize: { value: 34 * renderer.getPixelRatio() } },
+      vertexShader: `uniform float uSize; void main() {
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); gl_PointSize = uSize; }`,
+      fragmentShader: `uniform float uTime; void main() {
+        float d = length(gl_PointCoord - 0.5);
+        float ph = fract(uTime * 0.9);
+        float r = 0.22 + 0.24 * ph;                       // ring grows outwards ...
+        float a = (1.0 - ph) * smoothstep(0.05, 0.0, abs(d - r) - 0.03);
+        float core = smoothstep(0.5, 0.0, abs(d - 0.2) * 12.0) * 0.9;   // ... around a steady inner ring
+        float alpha = max(a, core);
+        if (alpha < 0.02) discard;
+        gl_FragColor = vec4(1.0, 0.0, 1.0, alpha); }`,
+    })
+    highlightRings = new THREE.Points(pg, mat)
+    highlightRings.renderOrder = 12
+    highlightGroup.add(highlightRings)
+  }
   scene.add(highlightGroup)
+  if (getStoredViewSettings().focusMode === 'highlight') flyToBox(highlightBox)
 }
 
 const clearHighlight = () => {
+  highlightRings = null
+  highlightLineMat = null
+  highlightBox = null
   if (!highlightGroup) return
   scene.remove(highlightGroup)
   highlightGroup.traverse(o => { o.geometry?.dispose(); o.material?.dispose() })
@@ -1604,6 +1690,7 @@ const animate = () => {
     emitTick()
   }
 
+  if (highlightRings) highlightRings.material.uniforms.uTime.value = performance.now() / 1000
   stepCamFlight()      // animated "reset view" flight, if one is running
   updateHeadMarker()   // follow the head (also keeps a constant on-screen size)
   controls.update()
@@ -1620,6 +1707,7 @@ const handleResize = () => {
   canvWidth  = w
   canvHeight = h
   applyFrustum()   // preserves current zoom/pan, just updates aspect
+  highlightLineMat?.resolution.set(w, h)   // fat highlight lines are sized in screen px
 
   // Re-render synchronously, right here, don't wait for the next animate()
   // tick. renderer.setSize() (inside applyFrustum) resizes the canvas's
