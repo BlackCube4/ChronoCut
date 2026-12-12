@@ -402,10 +402,43 @@ const frameBox = (box, pad = 1.12) => {
 // scale factor, so a linear ramp from 0.4 to 8 spends most of the flight
 // already zoomed in and lands in a rush. In log space every step scales the
 // view by the same factor, which is what reads as an even zoom.
-const FLIGHT_MS = 520
+const FLIGHT_MS = 800            // shortest flight; longer jumps take up to FLIGHT_MAX_MS
+const FLIGHT_MAX_MS = 1600
 let camFlight = null
 
-const easeInOutCubic = (u) => (u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2)
+// Smooth zoom-and-pan path (van Wijk & Nuij 2003, the one d3-zoom uses).
+// Zoom and pan are ONE motion along it: interpolating them separately (zoom
+// in log space, centre linearly) zoomed in first and only then seemed to pan,
+// because the centre's remaining offset got magnified with the zoom. On a far
+// jump the path zooms out a little, pans, and zooms back in.
+// Views are [cx, cy, w], w = visible world height. Returns t (0..1) -> view,
+// plus its length S (for the duration).
+const ZOOM_RHO = Math.SQRT2
+const zoomPath = ([x0, y0, w0], [x1, y1, w1]) => {
+  const dx = x1 - x0, dy = y1 - y0, d2 = dx * dx + dy * dy
+  if (d2 < 1e-12) {                          // pure zoom
+    const S = Math.log(w1 / w0) / ZOOM_RHO
+    return { S: Math.abs(S), at: (t) => [x0 + t * dx, y0 + t * dy, w0 * Math.exp(ZOOM_RHO * t * S)] }
+  }
+  const d1 = Math.sqrt(d2), r2 = ZOOM_RHO * ZOOM_RHO, r4 = r2 * r2
+  const b0 = (w1 * w1 - w0 * w0 + r4 * d2) / (2 * w0 * r2 * d1)
+  const b1 = (w1 * w1 - w0 * w0 - r4 * d2) / (2 * w1 * r2 * d1)
+  const q0 = Math.log(Math.sqrt(b0 * b0 + 1) - b0)
+  const q1 = Math.log(Math.sqrt(b1 * b1 + 1) - b1)
+  const S = (q1 - q0) / ZOOM_RHO
+  const ch0 = Math.cosh(q0), sh0 = Math.sinh(q0)
+  return {
+    S,
+    at: (t) => {
+      const s = t * S
+      const u = (w0 / (r2 * d1)) * (ch0 * Math.tanh(ZOOM_RHO * s + q0) - sh0)
+      return [x0 + u * dx, y0 + u * dy, (w0 * ch0) / Math.cosh(ZOOM_RHO * s + q0)]
+    },
+  }
+}
+
+// Gentle start and end - a cubic felt snappy (most of the motion in the middle).
+const easeInOutSine = (u) => (1 - Math.cos(Math.PI * u)) / 2
 
 const flyToBox = (box, pad = 1.12) => {
   if (!camera || !box || !isFinite(box.minX)) return
@@ -416,21 +449,20 @@ const flyToBox = (box, pad = 1.12) => {
   const worldPerPx = (VIEW_REF_HALF_H * (canvWidth / canvHeight) * 2) / (camera.zoom * canvWidth)
   if (Math.abs(Math.log(to.zoom / from.zoom)) < 0.001 &&
       Math.hypot(to.cx - from.cx, to.cy - from.cy) < worldPerPx) return
-  camFlight = { from, to, t0: performance.now() }
+  const H = VIEW_REF_HALF_H * 2               // visible world height at zoom 1
+  const path = zoomPath([from.cx, from.cy, H / from.zoom], [to.cx, to.cy, H / to.zoom])
+  // Longer paths (big zoom change, far jump) take longer, within limits.
+  const ms = Math.min(FLIGHT_MAX_MS, Math.max(FLIGHT_MS, path.S * 380))
+  camFlight = { path, ms, to, t0: performance.now() }
 }
 
 // Advanced once per frame from animate().
 const stepCamFlight = () => {
   if (!camFlight) return
-  const u = Math.min(1, (performance.now() - camFlight.t0) / FLIGHT_MS)
-  const e = easeInOutCubic(u)
-  const { from, to } = camFlight
-  applyFraming({
-    zoom: Math.exp(Math.log(from.zoom) + (Math.log(to.zoom) - Math.log(from.zoom)) * e),
-    cx: from.cx + (to.cx - from.cx) * e,
-    cy: from.cy + (to.cy - from.cy) * e,
-  })
-  if (u >= 1) camFlight = null
+  const u = Math.min(1, (performance.now() - camFlight.t0) / camFlight.ms)
+  if (u >= 1) { applyFraming(camFlight.to); camFlight = null; return }   // land exactly
+  const [cx, cy, w] = camFlight.path.at(easeInOutSine(u))
+  applyFraming({ zoom: (VIEW_REF_HALF_H * 2) / w, cx, cy })
 }
 
 // Bounding box of all loaded content (vectors, filled paths, images).
