@@ -182,8 +182,6 @@ const grayReady = new Map()      // image data URL -> grayscale data URL (imageI
 const grayPending = new Set()
 let lastRulerSig = ''      // redraw the rulers only when the view actually changes
 let tinyBoxes = []         // bounding boxes of parts small enough to fall through the grid
-let showTinyHighlight = false  // highlight those parts in the viewer (on demand)
-let tinyHighlightGroup = null
 
 // Per-colour (cut/vector-engrave/raster/other - mirrors the breakdown panel's
 // rows) view-only visibility, driven by the eye buttons on those rows in
@@ -587,7 +585,6 @@ const handleLinesUpdate = (lines) => {
   currentData = lines
   undoStack = []; redoStack = []; emitUndoState()   // new file: nothing to undo
   clearHighlight()
-  showTinyHighlight = false                      // fresh design → drop the at-risk overlay
   hiddenKinds.clear()                             // fresh design → every colour visible again
   drawObjects(lines, { resetPlayback: true })   // new design → timeline back to 0
   // Centre + fit the view on the freshly loaded design.
@@ -1079,7 +1076,9 @@ const onNavKey = (e) => {
   if (e.key === 'ArrowRight') { e.preventDefault(); navStep(1) }
   else if (e.key === 'ArrowLeft') { e.preventDefault(); navStep(-1) }
 }
-const drawHighlight = (segs, { rings = true, steps = true } = {}) => {
+// `spots` (boxes): the stops for the step-through and where the rings go,
+// instead of clustering the pieces (the tiny-parts view passes one per part).
+const drawHighlight = (segs, { rings = true, steps = true, spots = null } = {}) => {
   clearHighlight()
   if (!segs || segs.length === 0) return
   const verts = []
@@ -1129,7 +1128,12 @@ const drawHighlight = (segs, { rings = true, steps = true } = {}) => {
     if (c) { c.x += mx; c.y += my; c.n++ } else cells.set(k, { x: mx, y: my, n: 1 })
   }
   // Walking order: nearest next spot, starting top-left - no zig-zag across the bed.
-  const pool = [...spotCells.values()].map((b) => ({ ...b, cx: (b.minX + b.maxX) / 2, cy: (b.minY + b.maxY) / 2 }))
+  const pool = (spots || [...spotCells.values()])
+    .map((b) => ({ minX: b.minX, maxX: b.maxX, minY: b.minY, maxY: b.maxY, cx: (b.minX + b.maxX) / 2, cy: (b.minY + b.maxY) / 2 }))
+  if (spots) {                                    // one ring per given spot
+    cells.clear()
+    for (const b of pool) cells.set(cells.size, { x: b.cx, y: b.cy, n: 1 })
+  }
   highlightSpots = []
   let at = { x: -Infinity, y: Infinity }
   if (pool.length) {
@@ -1166,6 +1170,7 @@ const clearHighlight = () => {
   highlightBox = null
   highlightSpots = []
   navMarker = null
+  if (nav.action === TINY_VIEW) eventBus.emit('tiny-highlight-shown', false)
   Object.assign(nav, { action: '', busy: false, total: 0, index: -1 })
   if (!highlightGroup) return
   scene.remove(highlightGroup)
@@ -1174,36 +1179,27 @@ const clearHighlight = () => {
 }
 
 // ── Tiny-part highlight (may fall through the grid) ───────────────────────────
-// Orange boxes drawn a little larger than each at-risk part so even mm-sized ones
-// are easy to spot. Toggled on demand from the download warning, not by default.
-const TINY_HL_COLOR = 0xff8c00
-const drawTinyHighlight = () => {
-  clearTinyHighlight()
-  if (!showTinyHighlight || !tinyBoxes.length) return
-  const PAD = 2.5
-  const verts = []
+// Same look as a tool's preview: the rest faded, the parts' outlines in the
+// highlight colour with a ring each, and the bar to step through them - just
+// without an apply button, it is only a hint. On demand from the hint in the
+// time breakdown (DownloadComponent), which hears back when it closes
+// ('tiny-highlight-shown').
+const TINY_VIEW = 'tinyparts'
+const showTinyParts = () => {
+  eventBus.emit('edit-review-closed')             // a tool's preview gives way
+  const segs = []
   for (const b of tinyBoxes) {
-    const x0 = b.minX - PAD, x1 = b.maxX + PAD, y0 = b.minY - PAD, y1 = b.maxY + PAD
-    verts.push(x0, y0, 0, x1, y0, 0,  x1, y0, 0, x1, y1, 0,
-               x1, y1, 0, x0, y1, 0,  x0, y1, 0, x0, y0, 0)   // 4 edges
+    const o = b.outline || []
+    for (let i = 1; i < o.length; i++) segs.push({ x1: o[i - 1].x, y1: o[i - 1].y, x2: o[i].x, y2: o[i].y })
   }
-  const geo = new THREE.BufferGeometry()
-  geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(verts), 3))
-  const line = new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ color: TINY_HL_COLOR }))
-  line.position.z = 0.22   // above the toolpath + content
-  tinyHighlightGroup = new THREE.Group()
-  tinyHighlightGroup.add(line)
-  scene.add(tinyHighlightGroup)
-}
-const clearTinyHighlight = () => {
-  if (!tinyHighlightGroup) return
-  scene.remove(tinyHighlightGroup)
-  tinyHighlightGroup.traverse(o => { o.geometry?.dispose(); o.material?.dispose() })
-  tinyHighlightGroup = null
+  drawHighlight(segs, { spots: tinyBoxes })
+  if (!highlightGroup) { eventBus.emit('tiny-highlight-shown', false); return }
+  nav.action = TINY_VIEW
+  eventBus.emit('tiny-highlight-shown', true)
 }
 const handleTinyHighlight = (on) => {
-  showTinyHighlight = !!on
-  drawTinyHighlight()
+  if (on) showTinyParts()
+  else if (nav.action === TINY_VIEW) clearHighlight()
 }
 
 // ── Playback progress ─────────────────────────────────────────────────────────
@@ -1791,7 +1787,6 @@ const drawObjects = (data, { resetPlayback = false } = {}) => {
   }
 
   scene.add(drawingGroup)
-  drawTinyHighlight()   // re-draw the at-risk-part overlay if it's active
 
   // Restore the previous playback position (or start from 0 on a fresh load).
   pbTime = playback ? playback.total * prevFrac : 0

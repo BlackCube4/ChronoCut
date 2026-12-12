@@ -2317,7 +2317,7 @@ export function buildToolpath(data, { optimize = 'file', speeds = SPEED_MM_S, ra
   // Cut-out parts (closed blue contours). Easy to forget when judging a job: each
   // must be removed by hand (→ smallParts, drives handling time), and very small
   // ones can drop through the bed grid and need retrieving (→ tinyParts, with
-  // their boxes returned so the viewer can highlight them on demand).
+  // their boxes and outlines returned so the viewer can highlight them on demand).
   const tinyBoxes = []
   for (const p of vectorPaths) {
     if (p.category !== 'blue') continue
@@ -2326,14 +2326,15 @@ export function buildToolpath(data, { optimize = 'file', speeds = SPEED_MM_S, ra
     // in one path, also ends where it starts but encloses nothing. Without this
     // they showed up as "tiny parts that fall through the grid" (edge_winzig,
     // edge_dopplungen in "werkzeug tests/edge cases").
-    if (Math.abs(enclosedArea(movePolyline(p))) < MIN_PART_AREA) continue
+    const outline = movePolyline(p)
+    if (Math.abs(enclosedArea(outline)) < MIN_PART_AREA) continue
     const box = bboxOfPaths([p])
     if (!box) continue
     const w = box.maxX - box.minX, h = box.maxY - box.minY
     if (Math.max(w, h) <= SMALL_PART_MM) stats.smallParts++
     if (Math.max(w, h) <= TINY_PART_W && Math.min(w, h) <= TINY_PART_H) {
       stats.tinyParts++
-      tinyBoxes.push(box)
+      tinyBoxes.push({ ...box, outline })
     }
   }
   // Speed of every move, and the display constants of the chosen mode: with
