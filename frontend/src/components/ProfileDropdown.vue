@@ -221,7 +221,7 @@ onBeforeUnmount(() => {
   border-top: none;
   border-radius: 0 0 8px 8px;
   box-shadow: 0 10px 24px rgba(0, 0, 0, 0.18);
-  z-index: 100;
+  z-index: 210;   /* above the settings dialog (Sidebar, 200) it can open in */
   overflow: hidden;             /* clip the rounded corners; the list scrolls itself */
 }
 

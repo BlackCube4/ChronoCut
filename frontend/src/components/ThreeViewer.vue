@@ -3,11 +3,25 @@
     <canvas ref="canvas" style="width: 100%; height: 100%; display: block;"></canvas>
     <!-- CAD rulers (top + left), drawn in 2D over the WebGL canvas -->
     <canvas ref="rulerCanvas" class="ruler-canvas"></canvas>
-    <!-- Step through what an analysing tool found (← / →) -->
-    <div v-if="nav.total > 0" class="hl-nav">
-      <button class="hl-nav-btn" :title="t('navPrev')" @click="navStep(-1)">‹</button>
-      <span class="hl-nav-count">{{ nav.index >= 0 ? `${nav.index + 1} / ${nav.total}` : t('navSpots', { n: nav.total }) }}</span>
-      <button class="hl-nav-btn" :title="t('navNext')" @click="navStep(1)">›</button>
+    <!-- Preview of a tool (sidebar): step through what it found (← / →),
+         apply it, or close the preview (✕ / Esc). -->
+    <div v-if="nav.action" class="hl-nav">
+      <template v-if="nav.total > 0">
+        <button class="hl-nav-btn" :title="t('navPrev')" @click="navStep(-1)">‹</button>
+        <span class="hl-nav-count">{{ nav.index >= 0 ? `${nav.index + 1} / ${nav.total}` : t('navSpots', { n: nav.total }) }}</span>
+        <button class="hl-nav-btn" :title="t('navNext')" @click="navStep(1)">›</button>
+        <span class="hl-nav-sep"></span>
+      </template>
+      <button v-if="APPLY_LABEL[nav.action]" class="hl-apply" :disabled="nav.busy" @click="applyReview">
+        <span v-if="nav.busy" class="hl-spinner"></span>
+        {{ t(APPLY_LABEL[nav.action]) }}
+      </button>
+      <button class="hl-close" :title="t('closePreview')" :aria-label="t('closePreview')" @click="closeReview">
+        <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"
+             fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+          <line x1="6" y1="6" x2="18" y2="18" /><line x1="18" y1="6" x2="6" y2="18" />
+        </svg>
+      </button>
     </div>
   </div>
 </template>
@@ -54,6 +68,46 @@
   font-variant-numeric: tabular-nums;
   color: var(--text-strong, #222);
 }
+.hl-nav-sep { width: 1px; height: 20px; margin: 0 4px; background: var(--ctrl-border, #d4dae1); }
+.hl-apply {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 30px;
+  padding: 0 14px;
+  border: none;
+  border-radius: 999px;
+  background: var(--hl);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.hl-apply:hover:not(:disabled) { background: var(--hl-hover); }
+.hl-apply:disabled { cursor: default; opacity: 0.8; }
+.hl-close {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text-muted, #7f8c8d);
+  cursor: pointer;
+}
+.hl-close:hover { background: var(--hover-bg, rgba(0, 0, 0, 0.05)); color: var(--text-strong, #222); }
+.hl-spinner {
+  width: 12px;
+  height: 12px;
+  border: 2px solid rgba(255, 255, 255, 0.4);
+  border-top-color: #fff;
+  border-radius: 50%;
+  animation: hl-spin 0.7s linear infinite;
+}
+@keyframes hl-spin { to { transform: rotate(360deg); } }
 .ruler-canvas {
   position: absolute;
   top: 0;
@@ -536,6 +590,7 @@ const handleLinesUpdate = (lines) => {
   contentBox = computeContentBBox(lines)
   frameBox(contentBox || bedBox())
   checkFit()
+  scheduleScan()
   // Images first count with their whole rectangle; once their pixels are
   // analysed (imageInk.js) only the inked rows/spans do - rebuild then, unless
   // another file has been loaded meanwhile.
@@ -726,6 +781,7 @@ const handleRotateDesign = (dir) => {
   contentBox = computeContentBBox(currentData)
   frameBox(contentBox || bedBox())
   checkFit()
+  scheduleScan()
 }
 
 // Toggle: optimise the cut order (mimic the printer's path optimiser) vs cut in
@@ -778,20 +834,26 @@ const handleSpeedGradientChanged = (enabled) => {
 //   'edit-apply'  → perform it (mutates currentData → flows into the PDF export)
 //   'edit-cancel' → just drop the highlight
 // The result is reported back as 'edit-result' { action, count, phase }.
+// What one tool would change on `data`: { segs, count }, nothing drawn.
+const detectEdit = (action, data) => {
+  if (action === 'doubles') { const r = computeDoubleRemoval(data); return { segs: r.removed, count: r.removed.length } }
+  if (action === 'colors') return detectFixColors(data)
+  if (action === 'white') return detectRemoveWhite(data)
+  if (action === 'transparency') return detectTransparency(data)
+  if (action === 'tinysegs') return detectTinySegments(data)
+  if (action === 'joincurves') return detectJoinCurves(data)
+  if (action === 'watermarks') return detectWatermarks(data)
+  return { segs: [], count: 0 }
+}
+
 const handleEditDetect = ({ action }) => {
   if (!currentData) { eventBus.emit('edit-result', { action, count: 0, phase: 'detect' }); return }
-  let count = 0, segs = []
-  if (action === 'doubles')      { const r = computeDoubleRemoval(currentData); segs = r.removed; count = r.removed.length }
-  else if (action === 'colors')  { const r = detectFixColors(currentData);      segs = r.segs;    count = r.count }
-  else if (action === 'white')   { const r = detectRemoveWhite(currentData);     segs = r.segs;    count = r.count }
-  else if (action === 'transparency') { const r = detectTransparency(currentData); segs = r.segs; count = r.count }
-  else if (action === 'tinysegs') { const r = detectTinySegments(currentData);   segs = r.segs;    count = r.count }
-  else if (action === 'joincurves') { const r = detectJoinCurves(currentData);  segs = r.segs;    count = r.count }
-  else if (action === 'watermarks') { const r = detectWatermarks(currentData);  segs = r.segs;    count = r.count }
+  const { segs, count } = detectEdit(action, currentData)
   // Join Curves marks thousands of short pieces by nature - rings there would
-  // just be noise, the thick lines show the paths well enough.
-  // Kurven verbinden marks nearly the whole drawing: no rings, nothing to step through.
+  // just be noise, the thick lines show the paths well enough. It marks nearly
+  // the whole drawing, so there is nothing to step through either.
   drawHighlight(segs, { rings: action !== 'joincurves', steps: action !== 'joincurves' })
+  if (count > 0) nav.action = action              // opens the bar to apply it
   eventBus.emit('edit-result', { action, count, phase: 'detect' })
 }
 
@@ -831,6 +893,7 @@ const afterEdit = (reframe) => {
   contentBox = computeContentBBox(currentData)
   if (reframe) frameBox(contentBox || bedBox())
   checkFit()
+  scheduleScan()
 }
 
 const handleEditApply = ({ action }) => {
@@ -940,7 +1003,27 @@ let highlightBox = null        // bbox of the highlighted pieces (reset-view 'hi
 // order, the one shown now gets a big steady ring (navMarker).
 let highlightSpots = []
 let navMarker = null
-const nav = reactive({ total: 0, index: -1 })
+const nav = reactive({ action: '', busy: false, total: 0, index: -1 })
+// Text of the bar's apply button, per tool.
+const APPLY_LABEL = {
+  watermarks: 'watermarksArmedN', white: 'whiteArmedN', transparency: 'transparencyArmedN', colors: 'colorsArmedN',
+  tinysegs: 'tinySegsArmedN', doubles: 'doublesArmedN', joincurves: 'joinCurvesArmedN',
+}
+// Apply from the bar: the spinner paints first, then the (blocking) edit runs.
+const applyReview = () => {
+  if (!nav.action || nav.busy) return
+  const action = nav.action
+  nav.busy = true
+  afterPaint(() => {
+    handleEditApply({ action })              // redraws, which closes the preview
+    eventBus.emit('edit-review-closed')
+  })
+}
+const closeReview = () => {
+  if (!nav.action) return
+  clearHighlight()
+  eventBus.emit('edit-review-closed')
+}
 // At least 20 mm across, so a single crumb does not zoom in endlessly.
 const padBox = (b) => {
   const p = (lo, hi) => { const c = (lo + hi) / 2, h = Math.max(10, (hi - lo) / 2 + 3); return [c - h, c + h] }
@@ -979,9 +1062,11 @@ const navStep = (d) => {
   flyToBox(padBox(s))
 }
 const onNavKey = (e) => {
-  if (!highlightSpots.length || e.ctrlKey || e.metaKey || e.altKey) return
+  if (!nav.action || e.ctrlKey || e.metaKey || e.altKey) return
   const el = document.activeElement
   if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable)) return
+  if (e.key === 'Escape') { closeReview(); return }
+  if (!highlightSpots.length) return
   if (e.key === 'ArrowRight') { e.preventDefault(); navStep(1) }
   else if (e.key === 'ArrowLeft') { e.preventDefault(); navStep(-1) }
 }
@@ -1072,8 +1157,7 @@ const clearHighlight = () => {
   highlightBox = null
   highlightSpots = []
   navMarker = null
-  nav.total = 0
-  nav.index = -1
+  Object.assign(nav, { action: '', busy: false, total: 0, index: -1 })
   if (!highlightGroup) return
   scene.remove(highlightGroup)
   highlightGroup.traverse(o => { o.geometry?.dispose(); o.material?.dispose() })

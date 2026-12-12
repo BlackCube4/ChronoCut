@@ -1,6 +1,7 @@
 <template>
   <div class="sidebar-container">
-    <!-- Top Button Group -->
+    <!-- Top: open a file, and the machine settings (one button, the dialog
+         holds the rest - they are set once and rarely changed). -->
     <div class="button-group top-buttons">
       <button class="upload-btn" @click="handleUpload" :disabled="isLoading">
         <!-- Drawn, not a font glyph, same reasoning as the play/pause and
@@ -15,235 +16,249 @@
         <span class="upload-btn-text">{{ isLoading ? t('uploading') : t('upload') }}</span>
       </button>
 
-      <!-- Cutter / Material / Thickness - shared styled dropdown component -->
-      <ProfileDropdown
-        :model-value="selectedCutter"
-        @update:model-value="selectCutter"
-        :items="cutters"
-        :placeholder="t('selectCutter')"
-        label-key="name"
-        item-key="id"
-        :detail="(c) => `${c.powerW}W · ${c.bedWidth}×${c.bedHeight}mm`"
-      />
+      <!-- Says what is set (Custom Speed included), opens the settings dialog. -->
+      <button class="settings-summary" :title="t('tipSettings')" @click="settingsOpen = true">
+        <span class="ss-text">
+          <span class="ss-main">{{ summaryMain }}</span>
+          <span class="ss-sub">{{ summarySub }}</span>
+        </span>
+        <!-- "Sliders" glyph rather than a gear: a gear's fine teeth read as a
+             muddy blob at this size while plain strokes stay crisp. -->
+        <svg class="ss-icon" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"
+             fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+          <line x1="5" y1="21" x2="5" y2="14" /><line x1="5" y1="10" x2="5" y2="3" />
+          <line x1="12" y1="21" x2="12" y2="12" /><line x1="12" y1="8" x2="12" y2="3" />
+          <line x1="19" y1="21" x2="19" y2="16" /><line x1="19" y1="12" x2="19" y2="3" />
+          <line x1="2" y1="14" x2="8" y2="14" /><line x1="9" y1="8" x2="15" y2="8" /><line x1="16" y1="16" x2="22" y2="16" />
+        </svg>
+      </button>
 
-      <ProfileDropdown
-        :model-value="selectedFamily"
-        @update:model-value="selectFamily"
-        :items="materials"
-        :placeholder="t('selectMaterial')"
-        label-key="name"
-        item-key="name"
-        :detail="familyDetail"
-        searchable
-        :search-placeholder="t('searchMaterial')"
-        :empty-text="t('noMatch')"
-      />
-
-      <!-- Only rendered when the material actually offers a choice. With a
-           single thickness the dropdown could not do anything, and the value
-           itself is shown as the material's detail line instead
-           (familyDetail). The thickness is still SELECTED either way -
-           selectFamily picks the first one - so the speeds resolve as before. -->
-      <ProfileDropdown
-        v-if="hasThicknessChoice(selectedFamily)"
-        :model-value="selectedThickness"
-        @update:model-value="selectThickness"
-        :items="selectedFamily.thicknesses"
-        :placeholder="t('selectThickness')"
-        label-key="label"
-        item-key="id"
-      />
-
-      <!-- DPI: overrides the raster line spacing regardless of which
-           material is selected. Sticky (localStorage, customProfile.js) -
-           an expert setting, not tied to any one preset. -->
-      <ProfileDropdown
-        :model-value="selectedDpiOption"
-        @update:model-value="selectDpi"
-        :items="dpiOptions"
-        label-key="name"
-        item-key="id"
-        :title="t('tipDpi')"
-      />
+      <!-- "Optimieren" as the Job Manager has it: on or off. Here and not in the
+           dialog, because it changes the travel moves in the viewer, which the
+           dialog would cover. Profi mode adds 2-opt (a comparison), as a
+           dropdown then. -->
+      <div class="optimize-row" :title="t('tipOptimize')">
+        <label v-if="!proMode" class="custom-switch">
+          <input type="checkbox" :checked="selectedPathOrderId !== 'file'" @change="onOptimizeSwitch($event.target.checked)" />
+          <span class="custom-switch-track"><span class="custom-switch-thumb"></span></span>
+          <span class="opt-text">{{ t('optimizePath') }}</span>
+        </label>
+        <template v-else>
+          <span class="opt-text opt-label">{{ t('optimizePath') }}</span>
+          <ProfileDropdown
+            :model-value="selectedPathOrder"
+            @update:model-value="selectPathOrder"
+            :items="pathOrderOptions"
+            label-key="name"
+            item-key="id"
+          />
+        </template>
+      </div>
     </div>
 
-    <!-- Path-order algorithm (view + debug toggles live as floating buttons
-         top-right; this one affects the generated toolpath). Selectable so the
-         algorithms can be compared against each other and against what the
-         printer's own optimiser does - see toolpath.js PATH_ORDER_ALGORITHMS. -->
-    <div class="button-group toggle-group" :title="t('tipOptimize')">
-      <span class="opt-text">{{ t('optimizePath') }}</span>
-      <ProfileDropdown
-        :model-value="selectedPathOrder"
-        @update:model-value="selectPathOrder"
-        :items="pathOrderOptions"
-        label-key="name"
-        item-key="id"
-      />
-    </div>
+    <!-- Settings dialog. Teleported to the app's portal root so the sidebar's
+         own overflow clipping and stacking context can't trap it. A modal: the
+         backdrop covers the viewport and the dialog centres itself, nothing to
+         measure or reposition. Nothing in it changes the drawing itself, so
+         covering the viewer costs nothing. -->
+    <Teleport to="#cc-portal-root" defer>
+      <Transition name="csp-fade" :duration="200">
+        <div v-if="settingsOpen" class="custom-speeds-backdrop" @pointerdown.self="settingsOpen = false">
+          <div class="custom-speeds-dialog settings-dialog" role="dialog" aria-modal="true" :aria-label="t('printerSettings')">
+            <header class="csd-head">
+              <h2 class="csd-title">{{ t('printerSettings') }}</h2>
+              <button class="csd-close" :title="t('close')" :aria-label="t('close')" @click="settingsOpen = false">
+                <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"
+                     fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                  <line x1="6" y1="6" x2="18" y2="18" /><line x1="18" y1="6" x2="6" y2="18" />
+                </svg>
+              </button>
+            </header>
 
-    <!-- Custom speeds: an expert override, independent of the selected
-         material/thickness - sticky across selections (customProfile.js),
-         off by default so the sidebar stays exactly as minimal as before
-         unless turned on. The three speed fields live in a centred MODAL
-         (opened from the sliders button, only shown once the switch is on).
-         It used to be a flyout anchored under the toggle row, but the sidebar
-         has fixed controls below it and the panel covered them. A modal has no
-         anchor it can run out of room next to, works at any window height, and
-         reads as what it is: a small settings window. -->
-    <div class="button-group toggle-group custom-toggle-group">
-      <div class="custom-switch-row" :title="t('tipCustomMode')">
-        <label class="custom-switch">
-          <input type="checkbox" v-model="customMode" @change="onCustomModeChange" />
-          <span class="custom-switch-track"><span class="custom-switch-thumb"></span></span>
-          <span class="opt-text">{{ t('customMode') }}</span>
-        </label>
-        <button
-          v-if="customMode"
-          class="custom-settings-btn"
-          :class="{ open: customSpeedsOpen }"
-          :title="t('editCustomSpeeds')"
-          :aria-expanded="customSpeedsOpen"
-          @click="toggleCustomSpeedsMenu"
-        >
-          <!-- "Sliders" glyph rather than a gear: this button opens exactly 3
-               adjustable values, not general app settings, and a gear's fine
-               teeth read as a muddy blob at this button's small size while
-               plain strokes stay crisp. -->
-          <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"
-               fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
-            <line x1="5" y1="21" x2="5" y2="14" /><line x1="5" y1="10" x2="5" y2="3" />
-            <line x1="12" y1="21" x2="12" y2="12" /><line x1="12" y1="8" x2="12" y2="3" />
-            <line x1="19" y1="21" x2="19" y2="16" /><line x1="19" y1="12" x2="19" y2="3" />
-            <line x1="2" y1="14" x2="8" y2="14" /><line x1="9" y1="8" x2="15" y2="8" /><line x1="16" y1="16" x2="22" y2="16" />
-          </svg>
-        </button>
-      </div>
+            <div class="sd-grid">
+              <span class="sd-label">{{ t('laser') }}</span>
+              <ProfileDropdown
+                :model-value="selectedCutter"
+                @update:model-value="selectCutter"
+                :items="cutters"
+                :placeholder="t('selectCutter')"
+                label-key="name"
+                item-key="id"
+                :detail="(c) => `${c.powerW}W · ${c.bedWidth}×${c.bedHeight}mm`"
+              />
 
-      <!-- Autopilot / Remove Watermarks move the drawing 5 mm from the
-           top-left bed corner; off keeps it where the file put it. -->
-      <div class="custom-switch-row align-switch-row" :title="t('tipAlignCorner')">
-        <label class="custom-switch">
-          <input type="checkbox" v-model="alignCorner" @change="onAlignCornerChange" />
-          <span class="custom-switch-track"><span class="custom-switch-thumb"></span></span>
-          <span class="opt-text">{{ t('alignCorner') }}</span>
-        </label>
-      </div>
+              <span class="sd-label">{{ t('material') }}</span>
+              <ProfileDropdown
+                :model-value="selectedFamily"
+                @update:model-value="selectFamily"
+                :items="materials"
+                :placeholder="t('selectMaterial')"
+                label-key="name"
+                item-key="name"
+                :detail="familyDetail"
+                searchable
+                :search-placeholder="t('searchMaterial')"
+                :empty-text="t('noMatch')"
+              />
 
-      <!-- Teleported to the app's portal root so the sidebar's own overflow
-           clipping and stacking context can't trap it - same reason as every
-           other portal in the app. Unlike those, this one is a MODAL: its
-           backdrop covers the whole viewport and the dialog centres itself, so
-           there is nothing to measure or reposition. -->
-      <Teleport to="#cc-portal-root" defer>
-        <Transition name="csp-fade" :duration="200">
-          <div
-            v-if="customMode && customSpeedsOpen"
-            class="custom-speeds-backdrop"
-            @pointerdown.self="customSpeedsOpen = false"
-          >
-            <div
-              class="custom-speeds-dialog"
-              ref="customSpeedsMenuRef"
-              role="dialog"
-              aria-modal="true"
-              :aria-label="t('customSpeedsTitle')"
-            >
-              <header class="csd-head">
-                <h2 class="csd-title">{{ t('customSpeedsTitle') }}</h2>
-                <button class="csd-close" :title="t('close')" :aria-label="t('close')"
-                        @click="customSpeedsOpen = false">
-                  <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"
-                       fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
-                    <line x1="6" y1="6" x2="18" y2="18" /><line x1="18" y1="6" x2="6" y2="18" />
-                  </svg>
-                </button>
-              </header>
-
-              <p class="csd-hint">{{ t('customSpeedsHint') }}</p>
-
-              <!-- Slider AND number field per value, bound to the same model:
-                   the slider is the fast way to a rough setting, the field the
-                   exact way. Three structurally identical rows, so one v-for
-                   rather than three copies. -->
-              <label v-for="op in CUSTOM_SPEED_OPS" :key="op.key" class="csd-row">
-                <span class="csd-label">{{ t(op.label) }}</span>
-                <input
-                  type="range" class="csd-slider" min="1" max="100" step="1"
-                  v-model.number="customSpeeds[op.key]" @change="onCustomSpeedChange"
+              <!-- Only when the material actually offers a choice. With a single
+                   thickness the value is shown as the material's detail line
+                   (familyDetail); it is still SELECTED either way - selectFamily
+                   picks the first one - so the speeds resolve as before. -->
+              <template v-if="hasThicknessChoice(selectedFamily)">
+                <span class="sd-label">{{ t('thickness') }}</span>
+                <ProfileDropdown
+                  :model-value="selectedThickness"
+                  @update:model-value="selectThickness"
+                  :items="selectedFamily.thicknesses"
+                  :placeholder="t('selectThickness')"
+                  label-key="label"
+                  item-key="id"
                 />
-                <input
-                  type="number" class="custom-speed-input" min="1" max="100" step="1"
-                  v-model.number="customSpeeds[op.key]" @change="onCustomSpeedChange"
-                />
-                <span class="custom-speed-unit">%</span>
+              </template>
+
+              <!-- DPI: follows the material, can be overridden for this job. -->
+              <span class="sd-label">{{ t('resolution') }}</span>
+              <ProfileDropdown
+                :model-value="selectedDpiOption"
+                @update:model-value="selectDpi"
+                :items="dpiOptions"
+                label-key="name"
+                item-key="id"
+                :title="t('tipDpi')"
+              />
+            </div>
+
+            <div class="sd-switches">
+              <!-- Autopilot / Remove Watermarks move the drawing 5 mm from the
+                   top-left bed corner; off keeps it where the file put it. -->
+              <label class="custom-switch" :title="t('tipAlignCorner')">
+                <input type="checkbox" v-model="alignCorner" @change="onAlignCornerChange" />
+                <span class="custom-switch-track"><span class="custom-switch-thumb"></span></span>
+                <span class="opt-text">{{ t('alignCorner') }}</span>
               </label>
 
-              <footer class="csd-foot">
-                <button class="csd-btn" :title="resetHint" @click="resetCustomSpeeds">
-                  {{ t('resetToDefaults') }}
-                </button>
-                <button class="csd-btn csd-btn-primary" @click="customSpeedsOpen = false">{{ t('done') }}</button>
-              </footer>
+              <!-- Custom speeds: an expert override, independent of the selected
+                   material (sticky, customProfile.js). The three values sit
+                   right below the switch once it is on. -->
+              <label class="custom-switch" :title="t('tipCustomMode')">
+                <input type="checkbox" v-model="customMode" @change="onCustomModeChange" />
+                <span class="custom-switch-track"><span class="custom-switch-thumb"></span></span>
+                <span class="opt-text">{{ t('customMode') }}</span>
+              </label>
+              <div v-if="customMode" class="sd-speeds">
+                <p class="csd-hint">{{ t('customSpeedsHint') }}</p>
+                <!-- Slider AND number field per value, bound to the same model:
+                     the slider for a rough setting, the field for the exact one. -->
+                <label v-for="op in CUSTOM_SPEED_OPS" :key="op.key" class="csd-row">
+                  <span class="csd-label">{{ t(op.label) }}</span>
+                  <input type="range" class="csd-slider" min="1" max="100" step="1"
+                         v-model.number="customSpeeds[op.key]" @change="onCustomSpeedChange" />
+                  <input type="number" class="custom-speed-input" min="1" max="100" step="1"
+                         v-model.number="customSpeeds[op.key]" @change="onCustomSpeedChange" />
+                  <span class="custom-speed-unit">%</span>
+                </label>
+                <button class="csd-btn sd-reset" :title="resetHint" @click="resetCustomSpeeds">{{ t('resetToDefaults') }}</button>
+              </div>
             </div>
+
+            <footer class="csd-foot">
+              <button class="csd-btn csd-btn-primary" @click="settingsOpen = false">{{ t('done') }}</button>
+            </footer>
           </div>
-        </Transition>
-      </Teleport>
-    </div>
+        </div>
+      </Transition>
+    </Teleport>
 
     <div class="spacer"></div>
 
-    <!-- Bottom Button Group: two-step edits (detect → confirm) with feedback.
-         Autopilot on top runs all of them in this same order with one click. -->
+    <!-- Bottom: the tools. The file is checked as soon as it is open
+         (ThreeViewer 'edit-scan'); only the tools that find something are
+         listed, the rest wait folded in one "n checks ok" line. A click on a
+         tool shows what it found in the viewer - applied from the bar there
+         (ThreeViewer .hl-nav), not from this button. Autopilot on top does all
+         of it in one go. -->
     <div class="button-group bottom-buttons" ref="bottomButtonsRef">
-      <button
-        class="sidebar-btn autopilot-btn"
-        :disabled="isLoading || autopilot.busy"
-        :title="t('tipAutopilot')"
-        @click="onAutopilotClick"
-      >
-        <span v-if="autopilot.busy" class="btn-spinner"></span>
-        <svg v-else class="autopilot-icon" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"
-             fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M5 19 L15 9" /><path d="M14 4 l1 2.5 L17.5 7.5 L15 8.5 L14 11 L13 8.5 L10.5 7.5 L13 6.5 Z" />
-          <path d="M19 13 l.6 1.4 L21 15 l-1.4 .6 L19 17 l-.6-1.4 L17 15 l1.4-.6 Z" />
-        </svg>
-        <!-- Same trick as the edit buttons below: the button is as big as its
-             longest result text, and a shorter one sits vertically centred. -->
-        <span class="btn-stack">
-          <span v-for="g in autopilotGhosts" :key="g" class="btn-text ghost" aria-hidden="true">{{ g }}</span>
-          <span class="btn-text">{{ autopilot.flash || t('autopilot') }}</span>
-        </span>
-        <span class="btn-badge-slot">
-          <span v-if="autopilot.badge" class="btn-badge"
-                :class="autopilot.badge === '✓' ? 'badge-ok' : 'badge-done'">{{ autopilot.badge }}</span>
-        </span>
+      <!-- Invisible stand-in for measureFitWidth: there is always a tool
+           button to measure, even before a file is open. -->
+      <button class="sidebar-btn measure-btn" aria-hidden="true" tabindex="-1">
+        <span class="btn-stack"><span class="btn-text ghost"></span></span>
       </button>
-      <button
-        v-for="a in EDIT_ACTIONS"
-        :key="a"
-        class="sidebar-btn"
-        :class="{ armed: editState[a].armed }"
-        :disabled="isLoading || editState[a].busy"
-        :title="t(EDIT_TIP[a])"
-        @click="onEditClick(a)"
-      >
-        <!-- Every state's text sits in the same grid cell as an invisible,
-             always-bold placeholder, with the current text on top. The button
-             is therefore always as big as its longest state (in bold, like the
-             armed state) and never grows or shrinks while you click through. -->
-        <span class="btn-stack">
-          <span v-for="k in LABEL_KINDS" :key="k" class="btn-text ghost"
-                aria-hidden="true">{{ t(EDIT_CFG[a][k]) }}</span>
-          <span class="btn-text">{{ t(EDIT_CFG[a][labelKind(a)]) }}</span>
-        </span>
-        <!-- Fixed slot on the right: spinner while working, the count when
-             armed or done, empty otherwise - always the same width. -->
-        <span class="btn-badge-slot">
-          <span v-if="editState[a].busy" class="btn-spinner"></span>
-          <span v-else-if="badgeText(a)" class="btn-badge" :class="badgeKind(a)">{{ badgeText(a) }}</span>
-        </span>
-      </button>
+
+      <div v-if="!scan.loaded" class="tools-empty">{{ t('toolsEmpty') }}</div>
+
+      <template v-else>
+        <button
+          class="sidebar-btn autopilot-btn"
+          :disabled="isLoading || autopilot.busy"
+          :title="t('tipAutopilot')"
+          @click="onAutopilotClick"
+        >
+          <span v-if="autopilot.busy" class="btn-spinner"></span>
+          <!-- Wrench: it repairs the file. -->
+          <svg v-else class="autopilot-icon" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"
+               fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L4 17l3 3 5.3-5.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.4-.6-.6-2.4z" />
+          </svg>
+          <span class="btn-stack">
+            <span v-for="g in autopilotGhosts" :key="g" class="btn-text ghost" aria-hidden="true">{{ g }}</span>
+            <span class="btn-text">{{ autopilot.flash || t('autopilot') }}</span>
+          </span>
+          <span class="btn-badge-slot">
+            <span v-if="autopilot.badge" class="btn-badge"
+                  :class="autopilot.badge === '✓' ? 'badge-ok' : 'badge-done'">{{ autopilot.badge }}</span>
+          </span>
+        </button>
+
+        <p v-if="found.length" class="tools-caption">{{ t(found.some((a) => scan.counts[a] > 0) ? 'foundInFile' : 'fixedInFile') }}</p>
+        <!-- One list for both groups; CSS order puts the found tools above the
+             "checks ok" line and the others below it, so a button keeps its
+             DOM node (and state) whichever group it is in. -->
+        <button
+          v-for="a in shownActions"
+          :key="a"
+          class="sidebar-btn"
+          :style="{ order: found.includes(a) ? 2 : 4 }"
+          :class="{ armed: editState[a].armed }"
+          :disabled="isLoading || editState[a].busy"
+          :title="t(EDIT_TIP[a])"
+          :aria-pressed="editState[a].armed"
+          @click="onEditClick(a)"
+        >
+          <!-- Every state's text sits in the same grid cell as an invisible,
+               always-bold placeholder, with the current text on top: the
+               button never changes size while its text changes. -->
+          <span class="btn-stack">
+            <span v-for="k in LABEL_KINDS" :key="k" class="btn-text ghost"
+                  aria-hidden="true">{{ t(EDIT_CFG[a][k]) }}</span>
+            <span class="btn-text">{{ t(EDIT_CFG[a][labelKind(a)]) }}</span>
+          </span>
+          <span class="btn-badge-slot">
+            <span v-if="editState[a].busy" class="btn-spinner"></span>
+            <span v-else-if="badgeText(a)" class="btn-badge" :class="badgeKind(a)">{{ badgeText(a) }}</span>
+          </span>
+        </button>
+
+        <!-- While checking: a progress bar (one step per tool). Afterwards the
+             fold line for the tools that found nothing. -->
+        <div v-if="scan.busy" class="checks-row checks-progress" style="order: 3" role="progressbar"
+             :aria-valuenow="scan.done" :aria-valuemax="scan.total">
+          <span class="checks-text">{{ t('checkingFile') }}</span>
+          <span class="checks-bar"><span class="checks-fill" :style="{ width: `${scanPct}%` }"></span></span>
+        </div>
+        <button v-else-if="rest.length" class="checks-row" :class="{ open: restOpen }" style="order: 3"
+                :aria-expanded="restOpen" @click="restOpen = !restOpen">
+          <svg class="checks-ok" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"
+               fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M5 12.5l4.5 4.5L19 7.5" />
+          </svg>
+          <span class="checks-text">{{ found.length ? t('moreChecksOk', { n: rest.length }) : t('allChecksOk', { n: rest.length }) }}</span>
+          <svg class="ss-chevron" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"
+               fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M6 9l6 6 6-6" />
+          </svg>
+        </button>
+      </template>
     </div>
   </div>
 </template>
@@ -279,8 +294,11 @@ const selectedThickness = ref(null)   // chosen thickness preset (carries the sp
 // Only the id is kept as state; the option objects (with a translated label)
 // are recomputed on every render so a language switch updates the label too.
 const PATH_ORDER_LABEL_KEY = { file: 'pathOrderFile', nn: 'pathOrderNn', '2opt': 'pathOrder2opt' }
-const pathOrderOptions = computed(() =>
-  PATH_ORDER_ALGORITHMS.map((id) => ({ id, name: t(PATH_ORDER_LABEL_KEY[id]) })))
+// Profi mode (switched in the top-right column, ViewToggles): adds 2-opt here.
+const proMode = ref(getStoredViewSettings().proMode === true)
+const pathOrderOptions = computed(() => PATH_ORDER_ALGORITHMS
+  .filter((id) => proMode.value || id !== '2opt')
+  .map((id) => ({ id, name: t(PATH_ORDER_LABEL_KEY[id]) })))
 // Restored from localStorage (see viewSettings.js) so a reload keeps the last
 // choice - ThreeViewer self-sources the same value on its own mount, this
 // only needs to reflect it back into the dropdown's initial selection.
@@ -330,6 +348,20 @@ const selectDpi = (opt) => {
   dpi.value = opt.dpi
   emitSpeeds()
 }
+// ── Settings dialog ───────────────────────────────────────────────────────────
+// The sidebar shows one button that says what is set; everything else lives in
+// a centred dialog.
+const settingsOpen = ref(false)
+const summaryMain = computed(() => {
+  const fam = selectedFamily.value
+  if (!fam) return t('selectMaterial')
+  const th = hasThicknessChoice(fam) ? selectedThickness.value?.label : familyDetail(fam)
+  return [fam.name, th].filter(Boolean).join(' ')
+})
+const summarySub = computed(() => [
+  selectedCutter.value?.name, `${dpi.value} DPI`, customMode.value ? t('customMode') : '',
+].filter(Boolean).join(' · '))
+
 // "An Ecke ausrichten" - sticky like the view settings, read by ThreeViewer.
 const alignCorner = ref(getStoredViewSettings().alignCorner !== false)
 const onAlignCornerChange = () => {
@@ -358,15 +390,6 @@ const applyPresetSpeeds = (speeds) => {
   setStoredCustomProfile({ customSpeeds: { ...customSpeeds }, customSpeedsEdited: false })
 }
 
-// ── Custom speeds dialog ─────────────────────────────────────────
-// The 3 fields live in a centred modal (opened from the sliders button) instead
-// of inline in the sidebar's normal flow - see the template comment on
-// .custom-toggle-group for why. Being a modal it needs no anchor measuring: the
-// backdrop covers the viewport and the dialog centres itself, so there is
-// nothing to reposition on resize.
-const customSpeedsMenuRef = ref(null)
-const customSpeedsOpen = ref(false)
-
 // One entry per overridable speed - keeps three structurally identical rows in
 // the template down to a single v-for.
 const CUSTOM_SPEED_OPS = [
@@ -374,8 +397,6 @@ const CUSTOM_SPEED_OPS = [
   { key: 'engrave', label: 'opVectorEngrave' },
   { key: 'raster', label: 'opRasterEngrave' },
 ]
-
-const toggleCustomSpeedsMenu = () => { customSpeedsOpen.value = !customSpeedsOpen.value }
 
 // Names the preset the Reset button goes back to, so it is obvious that it
 // restores the MATERIAL's numbers and not some generic default.
@@ -396,18 +417,22 @@ const resetCustomSpeeds = () => {
   emitSpeeds()
 }
 
-// Turning Custom off drops the sliders button too (v-if) - close the dialog with
-// it rather than leaving it open with nothing left to reopen it from.
-watch(customMode, (on) => { if (!on) customSpeedsOpen.value = false })
-
 // Escape closes, like any modal. Click-outside is the backdrop's own job
 // (@pointerdown.self), so no document-level pointer listener is needed.
-const onCustomSpeedsKeydown = (e) => {
-  if (e.key === 'Escape' && customSpeedsOpen.value) {
+const onSettingsKeydown = (e) => {
+  if (e.key === 'Escape' && settingsOpen.value) {
     e.stopPropagation()
-    customSpeedsOpen.value = false
+    settingsOpen.value = false
   }
 }
+
+// Leaving Profi mode also leaves 2-opt: back to the standard order.
+const onProMode = (on) => {
+  proMode.value = !!on
+  if (!on && selectedPathOrderId.value === '2opt') selectPathOrder({ id: 'nn' })
+}
+// The plain on/off switch: on = the standard order.
+const onOptimizeSwitch = (on) => selectPathOrder({ id: on ? 'nn' : 'file' })
 
 // ── Cutter / Material / Thickness selection ───────────────────────────────────
 // Resolve + broadcast the head speeds for the current printer + thickness
@@ -456,13 +481,6 @@ const selectThickness = (th) => {
   emitSpeeds()
 }
 
-// Cancel any armed edit when clicking outside the edit buttons. (The dropdowns
-// close themselves; this only guards the two-step edit actions.)
-const handleDocClick = (e) => {
-  if (e.target.closest?.('.hl-nav')) return   // stepping through the found spots (ThreeViewer)
-  if (anyArmed() && bottomButtonsRef.value && !bottomButtonsRef.value.contains(e.target)) cancelArmed()
-}
-
 // ── Upload ────────────────────────────────────────────────────────────────────
 const handleUpload = () => {
   const input = document.createElement('input')
@@ -481,6 +499,8 @@ const uploadFile = async (file) => {
     // Read locally (pdf.js in a web worker) - nothing is uploaded.
     const result = await extractFile(file)
     if (result.warnings?.includes('svgText')) alert(t('svgTextWarning'))
+    Object.assign(scan, { loaded: true, busy: true, done: 0, counts: {} })
+    restOpen.value = false
     eventBus.emit('lines-updated', result.lines)
     resetEdits()   // a fresh design clears any armed/flashing edit state
   } catch (error) {
@@ -491,11 +511,13 @@ const uploadFile = async (file) => {
   }
 }
 
-// ── Edits (Fix Colors / Remove White / Remove Doubles) ────────────────────────
-// All three share ONE two-step flow: 1st click DETECTS (the viewer highlights
-// what would change and reports the count → the button arms, e.g. "Entferne 2
-// Dopplungen"); 2nd click APPLIES it (then a brief success text). Clicking
-// elsewhere cancels an armed action; a spinner shows while the viewer works.
+// ── Edits ─────────────────────────────────────────────────────────────────────
+// One flow for all tools: a click DETECTS - the viewer highlights what would
+// change and shows a bar with the spots and an apply button (ThreeViewer
+// .hl-nav). The tool button only shows that it is the active one; a second
+// click on it, ✕ or Esc in the viewer closes the preview. After applying, the
+// button says what happened for a moment and then folds away with the tools
+// that have nothing (left) to do.
 const bottomButtonsRef = ref(null)
 
 // In the order they're usually needed - and the order the Autopilot runs them
@@ -517,41 +539,42 @@ const EDIT_CFG = {
   tinysegs:   { idle: 'removeTinySegs',   armed: 'tinySegsArmedN',    none: 'tinySegsNone',     done: 'tinySegsDone' },
   joincurves: { idle: 'joinCurves',       armed: 'joinCurvesArmedN',  none: 'joinCurvesNone',   done: 'joinCurvesDone' },
 }
-// flash = '' | 'done' | 'none'. Both stay until the button is used again or
-// another file is loaded: 'none' ("X analysiert") with a green tick right
-// away, 'done' ("X entfernt") first with its number (count, or time saved),
-// which turns into the green tick after a few seconds.
+// flash = '' | 'none': "X analysiert ✓" for a moment, after clicking a tool
+// that has nothing to do.
 const blankEdit = () => ({ armed: false, busy: false, count: 0, flash: '', badge: '' })
 const editState = reactive(Object.fromEntries(Object.keys(EDIT_CFG).map((a) => [a, blankEdit()])))
-const LABEL_KINDS = ['idle', 'armed', 'done', 'none']
+const LABEL_KINDS = ['idle', 'none']
 
-// m:ss (or h:mm:ss) for the "Kurven verbinden" result text.
-const fmtSaved = (sec) => {
-  const s = Math.round(sec), h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), r = s % 60
-  return h > 0 ? `${h}:${String(m).padStart(2, '0')}:${String(r).padStart(2, '0')}` : `${m}:${String(r).padStart(2, '0')}`
-}
+// File check (ThreeViewer 'edit-scan'): what each tool would find right now,
+// one tool after the other with a progress bar. Listed are the tools that find
+// something (Kurven verbinden included); the rest wait folded.
+const scan = reactive({ loaded: false, busy: false, done: 0, total: 1, counts: {} })
+const restOpen = ref(false)
+const onScanProgress = ({ done, total }) => Object.assign(scan, { busy: true, done, total })
+const onScan = ({ counts }) => Object.assign(scan, { busy: false, done: scan.total, counts })
+const scanPct = computed(() => Math.round((100 * scan.done) / Math.max(1, scan.total)))
+const found = computed(() => EDIT_ACTIONS.filter((a) => scan.counts[a] > 0))
+const rest = computed(() => EDIT_ACTIONS.filter((a) => !found.value.includes(a)))
+const shownActions = computed(() => (restOpen.value ? [...found.value, ...rest.value] : found.value))
 
-const labelKind = (a) => {
-  const s = editState[a]
-  if (s.flash) return s.flash
-  return s.armed ? 'armed' : 'idle'
-}
+const labelKind = (a) => editState[a].flash || 'idle'
 const badgeText = (a) => {
   const s = editState[a]
   if (s.armed) return String(s.count)
-  if (s.flash === 'done') return s.badge || '✓'
   if (s.flash === 'none') return '✓'
+  if (scan.counts[a] > 0) return String(scan.counts[a])   // found by the file check
   return ''
 }
 const badgeKind = (a) => {
   const s = editState[a]
   if (s.armed) return 'badge-armed'
+  if (!s.flash && scan.counts[a] > 0) return 'badge-found'
   return badgeText(a) === '✓' ? 'badge-ok' : 'badge-done'
 }
 
-const anyArmed = () => EDIT_ACTIONS.some((a) => editState[a].armed)
-
 // Disarm every action (optionally keeping one) + drop the preview highlight.
+// The viewer closing the preview itself (✕, Esc, applied) only disarms.
+const onReviewClosed = () => { for (const a of EDIT_ACTIONS) { editState[a].armed = false; editState[a].count = 0 } }
 const cancelArmed = (keep = null) => {
   let cleared = false
   for (const a of EDIT_ACTIONS) {
@@ -562,44 +585,32 @@ const cancelArmed = (keep = null) => {
 }
 
 const flashTimers = {}
-const flashEdit = (a, kind, badge = '', ms = 1500) => {
+const flashEdit = (a, kind, badge = '', ms = 2000) => {
   Object.assign(editState[a], { flash: kind, badge })
   clearTimeout(flashTimers[a])
-  if (kind === 'none') return              // "analysiert ✓" stays
-  flashTimers[a] = setTimeout(() => { editState[a].badge = '✓' }, ms)   // number -> tick, label stays
+  flashTimers[a] = setTimeout(() => Object.assign(editState[a], { flash: '', badge: '' }), ms)
 }
 
 const onEditClick = (a) => {
   const s = editState[a]
   if (s.busy) return
-  if (s.armed) {
-    s.busy = true
-    setTimeout(() => eventBus.emit('edit-apply', { action: a }), 0)   // defer so the spinner paints first
-  } else {
-    cancelArmed(a)                        // only one action armed at a time
-    s.busy = true
-    setTimeout(() => eventBus.emit('edit-detect', { action: a }), 0)
-  }
+  if (s.armed) { cancelArmed(); return }  // second click: close the preview
+  cancelArmed(a)                          // only one action armed at a time
+  s.busy = true
+  setTimeout(() => eventBus.emit('edit-detect', { action: a }), 0)   // defer so the spinner paints first
 }
 
-const onEditResult = ({ action, count, phase, paths, saved, autopilot: auto }) => {
-  const s = editState[action], cfg = EDIT_CFG[action]
+const onEditResult = ({ action, count, phase }) => {
+  const s = editState[action]
   s.busy = false
-  // After an Autopilot run every button shows its own result for a while, so
-  // you can read off what each step did.
-  const ms = auto ? 5000 : 1500
   if (phase === 'detect') {
     if (count > 0) { s.armed = true; s.count = count; s.flash = '' }
     else { s.armed = false; flashEdit(action, 'none') }
-  } else if (action === 'joincurves' && count > 0) {
-    // Show what it bought: the time saved on the current settings. With
-    // "Optimieren" on that is ~0 (the machine already drives through), so then
-    // just the number of paths - the tooltip explains why.
+  } else {
+    // Applied: straight into the folded group - the file check that follows
+    // confirms it. What it bought shows at the total time (DownloadComponent).
     s.armed = false; s.count = 0
-    flashEdit(action, 'done', saved >= 1 ? `−${fmtSaved(saved)}` : String(paths), 5000)
-  } else {                                // applied
-    s.armed = false; s.count = 0
-    flashEdit(action, count > 0 ? 'done' : 'none', count > 0 ? String(count) : '', ms)
+    scan.counts = { ...scan.counts, [action]: 0 }
   }
 }
 
@@ -619,16 +630,13 @@ const onAutopilotClick = () => {
   setTimeout(() => eventBus.emit('edit-autopilot'), 0)   // defer so the spinner paints first
 }
 
-const onAutopilotResult = ({ changed, saved }) => {
-  // "Optimiert" either way - "4 von 7 Schritten" read as if the autopilot had
-  // skipped something. Time saved shows for a while, then the green tick stays.
+const onAutopilotResult = () => {
+  // "Optimiert ✓" either way - "4 von 7 Schritten" read as if the autopilot
+  // had skipped something. The time saved shows at the total time.
   autopilot.busy = false
   autopilot.flash = t('autopilotDone')
   clearTimeout(autopilotTimer)
-  if (changed > 0 && saved >= 1) {
-    autopilot.badge = `−${fmtSaved(saved)}`
-    autopilotTimer = setTimeout(() => { autopilot.badge = '✓' }, 5000)
-  } else autopilot.badge = '✓'
+  autopilot.badge = '✓'
 }
 
 const resetEdits = () => {
@@ -647,7 +655,7 @@ const resetEdits = () => {
 // with a canvas: with display scaling (e.g. 125 %) the canvas came out a pixel
 // short and the longest label wrapped after all.
 const measureFitWidth = () => {
-  const btn = bottomButtonsRef.value?.querySelector('.sidebar-btn:not(.autopilot-btn)')
+  const btn = bottomButtonsRef.value?.querySelector('.measure-btn')
   const aside = btn?.closest('.sidebar')
   const ghost = btn?.querySelector('.btn-text.ghost')
   if (!btn || !aside || !ghost) return
@@ -676,11 +684,14 @@ onMounted(async () => {
 
   // pointerdown (capture) so the dropdowns close on ANY press outside them,
   // sidebar, preview canvas, etc., regardless of stopPropagation downstream.
-  document.addEventListener('pointerdown', handleDocClick, true)
-  document.addEventListener('keydown', onCustomSpeedsKeydown, true)
+  document.addEventListener('keydown', onSettingsKeydown, true)
   eventBus.on('edit-result', onEditResult)
   eventBus.on('autopilot-result', onAutopilotResult)
   eventBus.on('undo-applied', resetEdits)   // the ticks no longer describe the drawing
+  eventBus.on('edit-scan', onScan)
+  eventBus.on('edit-scan-progress', onScanProgress)
+  eventBus.on('edit-review-closed', onReviewClosed)
+  eventBus.on('pro-mode-changed', onProMode)
   const { printers } = await loadProfiles()
   cutters.value = printers
   // The awaits above already defer past ThreeViewer's onMounted, so its listeners
@@ -690,11 +701,14 @@ onMounted(async () => {
 })
 
 onBeforeUnmount(() => {
-  document.removeEventListener('pointerdown', handleDocClick, true)
-  document.removeEventListener('keydown', onCustomSpeedsKeydown, true)
+  document.removeEventListener('keydown', onSettingsKeydown, true)
   eventBus.off('edit-result', onEditResult)
   eventBus.off('autopilot-result', onAutopilotResult)
   eventBus.off('undo-applied', resetEdits)
+  eventBus.off('edit-scan', onScan)
+  eventBus.off('edit-scan-progress', onScanProgress)
+  eventBus.off('edit-review-closed', onReviewClosed)
+  eventBus.off('pro-mode-changed', onProMode)
 })
 </script>
 
@@ -734,32 +748,102 @@ onBeforeUnmount(() => {
   padding: 0 15px;
 }
 
-.bottom-buttons { margin-bottom: 6px; }
 .spacer { flex: 1; }
 
-/* Space between the Material dropdown and the toggles below it */
-.toggle-group { margin-top: 22px; }
+/* Bottom: the tools, set apart from the file/settings block by a hairline. */
+.bottom-buttons {
+  position: relative;
+  margin: 18px 15px 6px;
+  padding: 16px 0 0;
+  border-top: 1px solid var(--ctrl-border);
+}
+/* Stand-in for measureFitWidth: same width as a real tool button, invisible
+   and out of the flow (child selector: beats .sidebar-btn's position). */
+.bottom-buttons > .measure-btn {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+.tools-empty {
+  padding: 14px 12px;
+  border: 1px dashed var(--ctrl-border);
+  border-radius: 8px;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--text-muted);
+  text-align: center;
+}
 
-/* ── Path-order algorithm label ────────────────────────────── */
-.opt-text { font-size: 13px; color: var(--text-strong); margin-bottom: 6px; display: block; }
-
-/* ── Custom speed override ─────────────────────────────────────────────────
-   Just the switch (+ gear button once it's on) sits inline; the three speed
-   fields live in a floating panel (.custom-speeds-menu, teleported - see the
-   template comment), so this row never grows taller than any other row in
-   the sidebar. */
-.custom-toggle-group { margin-top: 14px; }
-
-.align-switch-row { margin-top: 6px; }
-.custom-switch-row {
+/* ── Settings button + dialog ───────────────────────────────── */
+.settings-summary {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  /* Height of the settings button that appears when Custom is switched on -
-     reserved up front so turning it on does not push everything below down. */
-  min-height: 24px;
+  gap: 10px;
+  padding: 7px 12px;
+  background: var(--ctrl-bg);
+  border: 1px solid var(--ctrl-border);
+  border-radius: 8px;
+  color: var(--text-strong);
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.2s;
 }
+.settings-summary:hover { background: var(--ctrl-hover); }
+.ss-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.ss-main { font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ss-sub { font-size: 11.5px; color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ss-icon { flex-shrink: 0; color: var(--text-muted); }
+.ss-chevron { flex-shrink: 0; color: var(--text-muted); transition: transform 0.2s ease; }
+.open > .ss-chevron { transform: rotate(180deg); }
+
+.custom-speeds-dialog.settings-dialog { max-width: 420px; }
+.sd-grid {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 8px 12px;
+}
+.sd-label { font-size: 12.5px; color: var(--text-muted); }
+.sd-switches { display: flex; flex-direction: column; gap: 12px; margin-top: 4px; }
+.sd-speeds {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: -2px 0 0 41px;   /* under the switch's label */
+}
+.sd-speeds .csd-hint { margin: 0; }
+.sd-reset { align-self: flex-start; }
+.optimize-row { display: flex; flex-direction: column; gap: 6px; margin-top: 4px; }
+.opt-label { color: var(--text-muted); font-size: 12.5px; }
+
+/* ── File check ─────────────────────────────────────────────── */
+.bottom-buttons > .autopilot-btn { order: 0; }
+.tools-caption { order: 1; margin: 2px 0 -4px; font-size: 12px; color: var(--text-muted); }
+.checks-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 12px;
+  background: transparent;
+  border: 1px dashed var(--ctrl-border);
+  border-radius: 8px;
+  color: var(--text-muted);
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.2s;
+}
+.checks-row:hover:not(.checks-progress) { background: var(--hover-bg); }
+.checks-text { flex: 1; }
+.checks-ok { flex-shrink: 0; color: #2e9e4f; }
+.checks-progress { flex-direction: column; align-items: stretch; gap: 6px; cursor: default; }
+.checks-bar { height: 4px; border-radius: 2px; background: var(--track-bg); overflow: hidden; }
+.checks-fill { display: block; height: 100%; background: var(--brand-2); transition: width 0.15s ease; }
+
+.opt-text { font-size: 13px; color: var(--text-strong); display: block; }
 
 .custom-switch {
   display: flex;
@@ -788,30 +872,10 @@ onBeforeUnmount(() => {
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
   transition: transform 0.2s ease;
 }
-.custom-switch input:checked + .custom-switch-track { background: #00ADC6; }
+.custom-switch input:checked + .custom-switch-track { background: var(--brand-2); }
 .custom-switch input:checked + .custom-switch-track .custom-switch-thumb { transform: translateX(14px); }
-.custom-switch input:focus-visible + .custom-switch-track { outline: 2px solid #00ADC6; outline-offset: 2px; }
+.custom-switch input:focus-visible + .custom-switch-track { outline: 2px solid var(--brand-2); outline-offset: 2px; }
 .custom-switch .opt-text { margin-bottom: 0; }
-
-/* Gear button that opens the floating speeds panel - only in the DOM once
-   Custom is on (v-if), same footprint as any other small icon button. */
-.custom-settings-btn {
-  flex-shrink: 0;
-  width: 24px;
-  height: 24px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 0;
-  border: 1px solid var(--ctrl-border);
-  border-radius: 6px;
-  background: var(--ctrl-bg);
-  color: var(--text-strong);
-  cursor: pointer;
-  transition: background 0.2s ease, border-color 0.2s ease;
-}
-.custom-settings-btn:hover { background: var(--ctrl-hover); }
-.custom-settings-btn.open { background: #00ADC6; border-color: #00ADC6; color: #fff; }
 
 /* ── Custom-speeds dialog ───────────────────────────────────
    A real modal, not an anchored flyout: the sidebar has fixed controls below
@@ -915,7 +979,7 @@ onBeforeUnmount(() => {
   height: 14px;
   border: 0;
   border-radius: 50%;
-  background: #00ADC6;
+  background: var(--brand-2);
   cursor: pointer;
 }
 .csd-slider::-moz-range-thumb {
@@ -923,10 +987,10 @@ onBeforeUnmount(() => {
   height: 14px;
   border: 0;
   border-radius: 50%;
-  background: #00ADC6;
+  background: var(--brand-2);
   cursor: pointer;
 }
-.csd-slider:focus-visible { outline: 2px solid #00ADC6; outline-offset: 3px; }
+.csd-slider:focus-visible { outline: 2px solid var(--brand-2); outline-offset: 3px; }
 
 .csd-foot {
   display: flex;
@@ -948,11 +1012,11 @@ onBeforeUnmount(() => {
 }
 .csd-btn:hover { background: var(--ctrl-hover); }
 .csd-btn-primary {
-  border-color: #00ADC6;
-  background: #00ADC6;
+  border-color: var(--brand-2);
+  background: var(--brand-2);
   color: #fff;
 }
-.csd-btn-primary:hover { background: #0098AE; border-color: #0098AE; }
+.csd-btn-primary:hover { background: var(--brand-2-hover); border-color: var(--brand-2-hover); }
 
 /* Backdrop fades, dialog scales up a touch with it - the flyout's scaleY grow
    made no sense once it stopped being anchored to anything. */
@@ -1004,7 +1068,7 @@ onBeforeUnmount(() => {
   justify-content: center;
   gap: 9px;
   padding: 10px 14px;
-  background: #DE041F;
+  background: var(--brand-1);
   border: 0 transparent;
   border-radius: 8px;
   font-size: 15px;
@@ -1012,7 +1076,7 @@ onBeforeUnmount(() => {
   cursor: pointer;
   transition: background 0.2s;
 }
-.upload-btn:hover:not(:disabled) { background: #B8031A; }
+.upload-btn:hover:not(:disabled) { background: var(--brand-1-hover); }
 .upload-icon { display: block; flex-shrink: 0; color: #fff; }
 .upload-btn-text { color: #fff; }
 
@@ -1033,10 +1097,10 @@ onBeforeUnmount(() => {
 .sidebar-btn:hover:not(:disabled) { background: var(--ctrl-hover); }
 /* Armed state: duplicates are highlighted, next click removes them. */
 .sidebar-btn.armed {
-  border-color: #ff00ff;
-  background: rgba(255, 0, 255, 0.08);
+  border-color: var(--hl);
+  background: var(--hl-soft);
 }
-.sidebar-btn.armed .btn-text { color: #c800c8; font-weight: 600; }
+.sidebar-btn.armed .btn-text { color: var(--hl-text); font-weight: 600; }
 .btn-text { flex: 1; text-align: left; color: var(--text-strong); }
 
 /* Edit buttons: all state texts stacked in one cell (see template). */
@@ -1064,7 +1128,8 @@ onBeforeUnmount(() => {
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
-.badge-armed { background: #ff00ff; color: #fff; }
+.badge-armed { background: var(--hl); color: #fff; }
+.badge-found { background: var(--found-bg); color: var(--found-text); }   /* found by the file check */
 .badge-done { background: var(--active-bg); color: var(--text-strong); }
 .badge-ok { background: #2e9e4f; color: #fff; }
 
@@ -1072,11 +1137,11 @@ onBeforeUnmount(() => {
    download button), set slightly apart from the single steps below it. */
 .autopilot-btn {
   margin-bottom: 4px;
-  background: #00ADC6;
-  border-color: #00ADC6;
+  background: var(--brand-2);
+  border-color: var(--brand-2);
   color: #fff;
 }
-.autopilot-btn:hover:not(:disabled) { background: #0093A8; }
+.autopilot-btn:hover:not(:disabled) { background: var(--brand-2-hover); }
 .autopilot-btn .btn-text { color: #fff; font-weight: 600; }
 .autopilot-icon { display: block; flex-shrink: 0; }
 .autopilot-btn .btn-spinner { border-color: rgba(255, 255, 255, 0.4); border-top-color: #fff; }
