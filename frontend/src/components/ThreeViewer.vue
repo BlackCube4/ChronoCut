@@ -947,31 +947,26 @@ const padBox = (b) => {
   const [minX, maxX] = p(b.minX, b.maxX), [minY, maxY] = p(b.minY, b.maxY)
   return { minX, maxX, minY, maxY }
 }
-const ringMaterial = (sizePx, pulse) => new THREE.ShaderMaterial({
+// A steady ring of fixed screen size: `radius` and `half` (half the line
+// width) as fractions of the point sprite.
+const ringMaterial = (sizePx, radius = 0.44, half = 0.025) => new THREE.ShaderMaterial({
   transparent: true, depthTest: false,
-  uniforms: { uTime: { value: 0 }, uSize: { value: sizePx * renderer.getPixelRatio() } },
+  // ShaderMaterial does no colour conversion: hand it the plain sRGB values.
+  uniforms: { uSize: { value: sizePx * renderer.getPixelRatio() }, uColor: { value: hlColor().convertLinearToSRGB() } },
   vertexShader: `uniform float uSize; void main() {
     gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); gl_PointSize = uSize; }`,
-  fragmentShader: pulse ? `uniform float uTime; void main() {
+  fragmentShader: `uniform vec3 uColor; void main() {
     float d = length(gl_PointCoord - 0.5);
-    float ph = fract(uTime * 0.9);
-    float r = 0.22 + 0.24 * ph;                       // ring grows outwards ...
-    float a = (1.0 - ph) * smoothstep(0.05, 0.0, abs(d - r) - 0.03);
-    float core = smoothstep(0.5, 0.0, abs(d - 0.2) * 12.0) * 0.9;   // ... around a steady inner ring
-    float alpha = max(a, core);
+    float alpha = smoothstep(0.035, 0.0, abs(d - ${radius.toFixed(3)}) - ${half.toFixed(3)});
     if (alpha < 0.02) discard;
-    gl_FragColor = vec4(1.0, 0.0, 1.0, alpha); }` : `void main() {
-    float d = length(gl_PointCoord - 0.5);
-    float alpha = smoothstep(0.035, 0.0, abs(d - 0.44) - 0.025);   // one steady, thick ring
-    if (alpha < 0.02) discard;
-    gl_FragColor = vec4(1.0, 0.0, 1.0, alpha); }`,
+    gl_FragColor = vec4(uColor, alpha * 0.9); }`,
 })
 const showNavMarker = (spot) => {
   if (navMarker) { highlightGroup?.remove(navMarker); navMarker.geometry.dispose(); navMarker.material.dispose(); navMarker = null }
   if (!spot || !highlightGroup) return
   const g = new THREE.BufferGeometry()
   g.setAttribute('position', new THREE.BufferAttribute(new Float32Array([spot.cx, spot.cy, 0.3]), 3))
-  navMarker = new THREE.Points(g, ringMaterial(64, false))
+  navMarker = new THREE.Points(g, ringMaterial(64, 0.44, 0.03))
   navMarker.renderOrder = 13
   highlightGroup.add(navMarker)
 }
@@ -1063,7 +1058,7 @@ const drawHighlight = (segs, { rings = true, steps = true } = {}) => {
     for (const c of cells.values()) pos.push(c.x / c.n, c.y / c.n, 0.25)
     const pg = new THREE.BufferGeometry()
     pg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pos), 3))
-    highlightRings = new THREE.Points(pg, ringMaterial(34, true))
+    highlightRings = new THREE.Points(pg, ringMaterial(30, 0.36, 0.035))
     highlightRings.renderOrder = 12
     highlightGroup.add(highlightRings)
   }
@@ -1836,7 +1831,6 @@ const animate = () => {
     emitTick()
   }
 
-  if (highlightRings) highlightRings.material.uniforms.uTime.value = performance.now() / 1000
   stepCamFlight()      // animated "reset view" flight, if one is running
   updateHeadMarker()   // follow the head (also keeps a constant on-screen size)
   controls.update()
