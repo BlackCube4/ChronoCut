@@ -234,8 +234,10 @@ const onTimeSaved = ({ from, to }) => {
   cancelAnimationFrame(animRaf)
   clearTimeout(animEnd)
   const t0 = performance.now()
-  const step = (now) => {
-    const k = Math.min(1, (now - t0) / SAVED_ANIM_MS)
+  // The clock, not the frame's timestamp: that one can lie before t0 when
+  // frames come late, which made the first value overshoot.
+  const step = () => {
+    const k = Math.max(0, Math.min(1, (performance.now() - t0) / SAVED_ANIM_MS))
     animTime.value = from + (to - from) * (1 - (1 - k) ** 3)   // ease-out
     if (k < 1) animRaf = requestAnimationFrame(step)
     else animTime.value = null

@@ -920,6 +920,10 @@ const handleEditDetect = ({ action }) => {
 // One tool per step with a frame in between, so the page stays responsive
 // and the sidebar's progress bar ('edit-scan-progress') can move. A newer
 // change of the drawing abandons a running check.
+// After an edit it waits `delay` ms: each step blocks the page for a moment,
+// and right after an edit the total time is counting down (DownloadComponent)
+// - running both at once made the count stall halfway.
+const SCAN_AFTER_EDIT_MS = 1100
 let scanTimer = null, scanRun = 0
 // After the next paint - or after 100 ms at the latest: a hidden tab gets no
 // animation frames at all, and the check should not stall there.
@@ -930,10 +934,14 @@ const afterPaint = (fn) => {
   return setTimeout(go, 100)
 }
 const nextFrame = (fn) => { scanTimer = afterPaint(fn) }
-const scheduleScan = () => {
+const scheduleScan = (delay = 0) => {
   clearTimeout(scanTimer)
   const run = ++scanRun, data = currentData
   if (!data) return
+  if (delay > 0) {
+    scanTimer = setTimeout(() => { if (run === scanRun) scheduleScan() }, delay)
+    return
+  }
   const total = AUTOPILOT_STEPS.length, counts = {}
   let i = 0
   eventBus.emit('edit-scan-progress', { done: 0, total })
@@ -958,7 +966,7 @@ const afterEdit = (reframe) => {
   contentBox = computeContentBBox(currentData)
   if (reframe) frameBox(contentBox || bedBox())
   checkFit()
-  scheduleScan()
+  scheduleScan(SCAN_AFTER_EDIT_MS)
 }
 
 const handleEditApply = ({ action }) => {
