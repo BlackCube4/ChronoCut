@@ -1,16 +1,5 @@
 <template>
   <div class="view-toggles" ref="root">
-    <!-- Undo / Redo of edits, Autopilot and rotating (Ctrl+Z / Ctrl+Y). The
-         hint names the step; greyed out when there is nothing. -->
-    <button class="vt-btn" :disabled="!undo.canUndo" @click="eventBus.emit('undo')">
-      <span class="vt-icon" v-html="ICON_UNDO"></span>
-      <span class="vt-tip">{{ undo.canUndo ? `${t('undo')}: ${actionLabel(undo.undoLabel)} (Strg+Z)` : t('nothingToUndo') }}</span>
-    </button>
-    <button v-if="undo.canRedo" class="vt-btn" @click="eventBus.emit('redo')">
-      <span class="vt-icon" v-html="ICON_REDO"></span>
-      <span class="vt-tip">{{ `${t('redo')}: ${actionLabel(undo.redoLabel)} (Strg+Y)` }}</span>
-    </button>
-
     <!-- Reset view: re-centre + re-fit, flown to rather than snapped to. Now a
          flyout because there are three things worth framing, not one - the
          whole design, only what has been lasered so far, or only the colours
@@ -45,7 +34,7 @@
 
     <!-- Simple view toggles -->
     <button
-      v-for="tg in simpleToggles"
+      v-for="tg in visibleToggles"
       :key="tg.key"
       class="vt-btn"
       :class="{ active: state[tg.key] }"
@@ -56,8 +45,9 @@
       <span class="vt-tip">{{ t(tg.label) }}</span>
     </button>
 
-    <!-- Raster control: filled block vs outline-only block (flyout) -->
-    <div class="vt-popover">
+    <!-- Raster display: outline (default), filled block or the real scan lines
+         (flyout). Profi mode only. -->
+    <div v-if="state.proMode" class="vt-popover">
       <button
         class="vt-btn"
         :class="{ active: rasterActive }"
@@ -66,7 +56,7 @@
         @click="toggleMenu('raster')"
       >
         <span class="vt-icon" v-html="ICON_RASTER"></span>
-        <span class="vt-tip" v-show="!rasterOpen">{{ t('rasterBlock') }}</span>
+        <span class="vt-tip" v-show="!rasterOpen">{{ t('rasterDisplay') }}</span>
       </button>
 
       <!-- Slides out from behind the button toward the left, the direction
@@ -88,11 +78,12 @@
     </div>
 
     <!-- Curve fidelity: how finely beziers are tessellated for viewing (flyout).
-         Only affects rendering smoothness, not the time estimate. -->
-    <div class="vt-popover">
+         Only affects rendering smoothness, not the time estimate. Profi mode
+         only; otherwise it follows the zoom. -->
+    <div v-if="state.proMode" class="vt-popover">
       <button
         class="vt-btn"
-        :class="{ active: state.tessellation !== 'normal' }"
+        :class="{ active: state.tessellation !== 'auto' }"
         aria-haspopup="true"
         :aria-expanded="tessOpen"
         @click="toggleMenu('tess')"
@@ -117,8 +108,8 @@
       </Transition>
     </div>
 
-    <!-- Debug control: segment colours vs speed gradient (flyout) -->
-    <div class="vt-popover">
+    <!-- Debug control: segment colours vs speed gradient (flyout). Profi mode only. -->
+    <div v-if="state.proMode" class="vt-popover">
       <button
         class="vt-btn"
         :class="{ active: debugActive }"
@@ -159,14 +150,26 @@
         </div>
       </Transition>
     </div>
+
+    <!-- Profi mode: shows the debug views, the curve fidelity, the raster
+         display and the image colour switch here, and 2-opt in the sidebar. -->
+    <button
+      class="vt-btn"
+      :class="{ active: state.proMode }"
+      :aria-pressed="state.proMode"
+      @click="toggleProMode"
+    >
+      <span class="vt-icon" v-html="ICON_PRO"></span>
+      <span class="vt-tip">{{ t('proMode') }}: {{ t('tipProMode') }}</span>
+    </button>
   </div>
 </template>
 
 <script setup>
 import { reactive, ref, computed, onMounted, onBeforeUnmount } from 'vue'
 import eventBus from '../eventBus'
-import { t, actionLabel } from '../translations'
-import { getStoredViewSettings, setStoredViewSetting, TESSELLATION_TOL_BY_KEY } from '../viewSettings'
+import { t } from '../translations'
+import { getStoredViewSettings, setStoredViewSetting, TESSELLATION_TOL_BY_KEY, PRO_ONLY_DEFAULTS } from '../viewSettings'
 
 // Floating view toggles (top-right). Restored from localStorage (same pattern
 // as the theme/language toggles) so a reload comes back exactly as left,
@@ -182,7 +185,7 @@ const tessOpen = ref(false)
 const focusOpen = ref(false)
 const root = ref(null)
 const debugActive  = computed(() => state.debugColors || state.speedGradient)
-const rasterActive = computed(() => state.rasterMode !== 'lines')
+const rasterActive = computed(() => state.rasterMode !== 'outline')
 
 const icon = (paths) =>
   `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
@@ -193,21 +196,23 @@ const ICON_RULER  = icon('<rect x="3" y="8" width="18" height="8" rx="1"/><path 
 const ICON_RASTER = icon('<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M4 9 h16 M4 13 h16 M4 17 h16" stroke-width="1.4"/>')
 const ICON_DEBUG  = icon('<rect x="8" y="9" width="8" height="10" rx="4"/><path d="M12 9 V19"/><path d="M9 5 l1.5 3 M15 5 l-1.5 3"/><path d="M8 12 H5 M8 16 H6 M16 12 H19 M16 16 H18"/>')
 const ICON_TESS   = icon('<path d="M3 17 Q9 17 9 12 T15 7 T21 7"/>')
-const ICON_UNDO   = icon('<path d="M9 14 L4 9 L9 4"/><path d="M4 9 H14 a6 6 0 0 1 0 12 H10"/>')
-const ICON_REDO   = icon('<path d="M15 14 L20 9 L15 4"/><path d="M20 9 H10 a6 6 0 0 0 0 12 H14"/>')
 const ICON_RESET  = icon('<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M12 8 v8 M8 12 h8" stroke-width="1.6"/>')
+// Lab flask: the experimental, in-depth views. (The wrench is the Autopilot's.)
+const ICON_PRO    = icon('<path d="M9 3h6M10 3v6.5L4.8 18.2A1.9 1.9 0 0 0 6.4 21h11.2a1.9 1.9 0 0 0 1.6-2.8L14 9.5V3"/><path d="M7.2 15h9.6"/>')
 // Picture frame with a mountain, half of it filled: "image, in grayscale".
 const ICON_IMAGE  = icon('<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 16 l5 -5 l4 4 l3 -3 l6 6" stroke-width="1.5"/><circle cx="16" cy="9.5" r="1.5"/>')
 
 const simpleToggles = [
   { key: 'showTravel', label: 'showTravel', event: 'show-travel-changed', icon: ICON_TRAVEL },
   { key: 'showRulers', label: 'showRulers', event: 'rulers-changed',      icon: ICON_RULER },
-  { key: 'imagesGray', label: 'imagesGray', event: 'images-gray-changed', icon: ICON_IMAGE },
+  { key: 'imagesGray', label: 'imagesGray', event: 'images-gray-changed', icon: ICON_IMAGE, pro: true },
 ]
+const visibleToggles = computed(() => simpleToggles.filter((tg) => !tg.pro || state.proMode))
 
 const rasterOptions = [
-  { key: 'block',   label: 'rasterFilled'  },
   { key: 'outline', label: 'rasterOutline' },
+  { key: 'block',   label: 'rasterFilled'  },
+  { key: 'lines',   label: 'rasterLines'   },
 ]
 const debugOptions = [
   { key: 'debugColors',   label: 'dbgSegments', event: 'debug-colors-changed' },
@@ -224,6 +229,7 @@ const focusOptions = [
   { key: 'highlight', label: 'focusHighlight' },
 ]
 const tessOptions = [
+  { key: 'auto',   label: 'tessAuto',   tol: 'auto' },
   { key: 'normal', label: 'tessNormal', tol: TESSELLATION_TOL_BY_KEY.normal },
   { key: 'fine',   label: 'tessFine',   tol: TESSELLATION_TOL_BY_KEY.fine },
   { key: 'ultra',  label: 'tessUltra',  tol: TESSELLATION_TOL_BY_KEY.ultra },
@@ -261,10 +267,9 @@ const toggle = (tg) => {
   emit(tg.key, tg.event)
 }
 
-// Raster: "filled" and "outline" are mutually exclusive; clicking the active one
-// turns it off (→ back to normal scan lines).
+// Raster display: one of the three, picked like a radio.
 const setRaster = (mode) => {
-  state.rasterMode = state.rasterMode === mode ? 'lines' : mode
+  state.rasterMode = mode
   setStoredViewSetting('rasterMode', state.rasterMode)
   eventBus.emit('raster-mode-changed', state.rasterMode)
   eventBus.emit('time-basis-changed', state.showMachineEstimate)
@@ -310,11 +315,22 @@ const onDocClick = (e) => {
     tessOpen.value = false; focusOpen.value = false
   }
 }
-// Undo state, sent by ThreeViewer after every change.
-const undo = reactive({ canUndo: false, canRedo: false, undoLabel: '', redoLabel: '' })
-const onUndoState = (s) => Object.assign(undo, s)
+// Profi mode. Leaving it puts what it shows back to default (PRO_ONLY_DEFAULTS),
+// so nothing hidden stays switched on. The sidebar listens too (2-opt).
+const toggleProMode = () => {
+  state.proMode = !state.proMode
+  setStoredViewSetting('proMode', state.proMode)
+  eventBus.emit('pro-mode-changed', state.proMode)
+  debugOpen.value = false; tessOpen.value = false; rasterOpen.value = false
+  if (state.proMode) return
+  const d = PRO_ONLY_DEFAULTS
+  for (const o of debugOptions) if (state[o.key] !== d[o.key]) { state[o.key] = d[o.key]; emit(o.key, o.event) }
+  if (state.showMachineEstimate !== d.showMachineEstimate) toggleMachineEstimate()
+  if (state.tessellation !== d.tessellation) setTessellation(d.tessellation)
+  if (state.rasterMode !== d.rasterMode) setRaster(d.rasterMode)
+  if (state.imagesGray !== d.imagesGray) { state.imagesGray = d.imagesGray; emit('imagesGray', 'images-gray-changed') }
+}
 onMounted(() => {
-  eventBus.on('undo-state', onUndoState)
   document.addEventListener('click', onDocClick)
   // Re-broadcast the restored settings once: ThreeViewer also self-sources
   // them directly on its own mount (belt-and-suspenders, same reasoning as
@@ -328,11 +344,10 @@ onMounted(() => {
   eventBus.emit('time-basis-changed', state.showMachineEstimate)
   eventBus.emit('debug-colors-changed', state.debugColors)
   eventBus.emit('speed-gradient-changed', state.speedGradient)
-  eventBus.emit('tessellation-changed', tessOptions.find((o) => o.key === state.tessellation)?.tol ?? TESSELLATION_TOL_BY_KEY.normal)
+  eventBus.emit('tessellation-changed', (state.proMode && tessOptions.find((o) => o.key === state.tessellation)?.tol) || 'auto')
 })
 onBeforeUnmount(() => {
   document.removeEventListener('click', onDocClick)
-  eventBus.off('undo-state', onUndoState)
 })
 </script>
 

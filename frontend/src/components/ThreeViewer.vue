@@ -137,7 +137,10 @@ import { ensureImageInk, getImageInk, grayImageUrl } from '../imageInk'
 // only wait for a broadcast" reasoning as getStoredDark(), so this stays
 // correct even if ViewToggles ever mounts after ThreeViewer or not at all.
 const restoredViewSettings = getStoredViewSettings()
-setTessellationTolerance(TESSELLATION_TOL_BY_KEY[restoredViewSettings.tessellation] ?? TESSELLATION_TOL_BY_KEY.normal)
+// Curve quality: a fixed level only in Profi mode, otherwise it follows the zoom.
+let autoTess = !restoredViewSettings.proMode || !TESSELLATION_TOL_BY_KEY[restoredViewSettings.tessellation]
+let tessTol = autoTess ? TESSELLATION_TOL_BY_KEY.normal : TESSELLATION_TOL_BY_KEY[restoredViewSettings.tessellation]
+setTessellationTolerance(tessTol)
 
 import { downloadPdf } from '../pdf/client.js'
 
@@ -803,9 +806,33 @@ const handleRasterModeChanged = (mode) => {
 
 // Curve viewing fidelity (bezier flatness tolerance, mm). Only affects how
 // closely rendered curves hug the true path - not the time estimate.
+// 'auto' (the default, and always outside Profi mode): follows the zoom, see
+// checkAutoTess.
 const handleTessellationChanged = (tolMm) => {
+  autoTess = tolMm === 'auto'
+  if (autoTess) { tessZoomSeen = 0; return }      // next frame picks the level
+  tessTol = tolMm
   setTessellationTolerance(tolMm)
   if (currentData) drawObjects(currentData)
+}
+
+// Automatic curve quality: about half a screen pixel off the true curve, in
+// three steps so zooming does not rebuild the drawing all the time - and only
+// once the zoom has rested for a moment (a camera flight counts as moving).
+const TESS_LEVELS = [TESSELLATION_TOL_BY_KEY.normal, TESSELLATION_TOL_BY_KEY.fine, TESSELLATION_TOL_BY_KEY.ultra]
+let tessZoomSeen = 0, tessTimer = null
+const checkAutoTess = () => {
+  if (!autoTess || !camera || camera.zoom === tessZoomSeen) return
+  tessZoomSeen = camera.zoom
+  clearTimeout(tessTimer)
+  tessTimer = setTimeout(() => {
+    const mmPerPx = (VIEW_REF_HALF_H * 2) / (camera.zoom * canvHeight)
+    const tol = TESS_LEVELS.find((l) => l <= mmPerPx / 2) ?? TESS_LEVELS.at(-1)
+    if (tol === tessTol) return
+    tessTol = tol
+    setTessellationTolerance(tol)
+    if (currentData) drawObjects(currentData)
+  }, 400)
 }
 
 // Toggle: colour every segment randomly (debug aid for counting). Rebuilds.
@@ -1900,6 +1927,7 @@ const drawRulers = () => {
 // ── Animate ───────────────────────────────────────────────────────────────────
 const animate = () => {
   requestAnimationFrame(animate)
+  checkAutoTess()
 
   // Advance the playback head by real elapsed time for smooth, frame-rate
   // independent motion.
@@ -1997,6 +2025,8 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  clearTimeout(scanTimer)
+  clearTimeout(tessTimer)
   window.removeEventListener('resize', handleResize)
   window.removeEventListener('keydown', onUndoKey)
   window.removeEventListener('keydown', onNavKey)
