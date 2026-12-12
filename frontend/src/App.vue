@@ -52,11 +52,15 @@
         </Transition>
 
         <!-- Fit / rotate banner (top-centre) -->
-        <div v-if="fit && !fit.ok" class="fit-banner" :class="{ error: !fit.canRotate }">
+        <div v-if="fit && !fit.ok" class="fit-banner" :class="{ error: !fit.canRotate && !fit.outside }">
           <template v-if="fit.canRotate">
             <span class="fit-msg">{{ t('fitRotate', { dw: fit.design.w, dh: fit.design.h, bw: fit.bed.w, bh: fit.bed.h }) }}</span>
             <button class="fit-btn" @click="rotate('ccw')">{{ t('rotateLeft') }}</button>
             <button class="fit-btn" @click="rotate('cw')">{{ t('rotateRight') }}</button>
+          </template>
+          <template v-else-if="fit.outside">
+            <span class="fit-msg">{{ t(fit.outside === 'page' ? 'offPage' : 'offBed', { w: fit.area.w, h: fit.area.h }) }}</span>
+            <button v-if="fit.canAlign" class="fit-btn" @click="eventBus.emit('align-design')">{{ t('alignNow') }}</button>
           </template>
           <span v-else class="fit-msg">{{ t('tooBig', { dw: fit.design.w, dh: fit.design.h, bw: fit.bed.w, bh: fit.bed.h }) }}</span>
         </div>

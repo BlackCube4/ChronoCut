@@ -141,6 +141,9 @@ const messages = {
     rotateLeft: '90° ⟲ links',
     rotateRight: '90° ⟳ rechts',
     tooBig: '⚠ Design ({dw}×{dh} mm) ist größer als die Platte ({bw}×{bh} mm).',
+    offBed: '⚠ Die Zeichnung ragt über die Platte ({w}×{h} mm) hinaus.',
+    offPage: '⚠ Die Zeichnung ragt über die Seite ({w}×{h} mm) hinaus und wird dort abgeschnitten.',
+    alignNow: 'An Ecke rücken',
     // Top-right controls
     toLight: 'Zu hellem Modus wechseln',
     toDark: 'Zu dunklem Modus wechseln',
@@ -285,6 +288,9 @@ const messages = {
     rotateLeft: '90° ⟲ left',
     rotateRight: '90° ⟳ right',
     tooBig: '⚠ Design ({dw}×{dh} mm) is larger than the bed ({bw}×{bh} mm).',
+    offBed: '⚠ The drawing reaches past the bed ({w}×{h} mm).',
+    offPage: '⚠ The drawing reaches past the page ({w}×{h} mm) and gets cut off there.',
+    alignNow: 'Move to corner',
     // Top-right controls
     toLight: 'Switch to light mode',
     toDark: 'Switch to dark mode',
@@ -343,7 +349,7 @@ export function t(key, params) {
 const ACTION_LABEL = {
   watermarks: 'watermarksDone', white: 'whiteDone', transparency: 'transparencyDone', colors: 'colorsDone',
   tinysegs: 'tinySegsDone', doubles: 'doublesDone', joincurves: 'joinCurvesDone', autopilot: 'autopilot',
-  rotate: 'undoRotate',
+  rotate: 'undoRotate', align: 'alignNow',
 }
 export const actionLabel = (key) => (ACTION_LABEL[key] ? t(ACTION_LABEL[key]) : key || '')
 

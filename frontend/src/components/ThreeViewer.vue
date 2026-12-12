@@ -458,7 +458,23 @@ const checkFit = () => {
   const TOL = 0.5  // mm slack
   const fitsAsIs = bw <= cutterW + TOL && bh <= cutterH + TOL
   const fitsRot  = bw <= cutterH + TOL && bh <= cutterW + TOL
-  if (fitsAsIs) eventBus.emit('fit-status', { ok: true })
+  // Fits by size but lies (partly) off the PAGE of the file (the export keeps
+  // that page size, so the overhang would be cut off when printed) or off the
+  // bed - e.g. a drawing that filled the whole page and was moved to the
+  // corner. Only a note: placing it is the user's call; "An Ecke rücken" in
+  // the banner moves it back if wanted.
+  const off = (w, h) => contentBox.minX < -TOL || contentBox.maxX > w + TOL ||
+                        contentBox.maxY > TOL || contentBox.minY < -h - TOL
+  const page = currentData && currentData.find((o) => o.type === 'mbox')
+  const offPage = page && off(page.w, page.h)
+  if (fitsAsIs && (offPage || off(cutterW, cutterH))) {
+    const area = offPage ? { w: page.w, h: page.h } : { w: cutterW, h: cutterH }
+    // Moving to 5 mm from the corner only helps if it then fits.
+    const canAlign = bw + 5 <= area.w + TOL && bh + 5 <= area.h + TOL
+    eventBus.emit('fit-status', { ok: false, outside: offPage ? 'page' : 'bed', canAlign,
+      area: { w: Math.round(area.w), h: Math.round(area.h) } })
+  }
+  else if (fitsAsIs) eventBus.emit('fit-status', { ok: true })
   else eventBus.emit('fit-status', {
     ok: false, canRotate: fitsRot,
     design: { w: Math.round(bw), h: Math.round(bh) },
@@ -647,6 +663,16 @@ const onUndoKey = (e) => {
   const k = e.key.toLowerCase()
   if (k === 'z' && !e.shiftKey) { e.preventDefault(); handleUndo() }
   else if (k === 'y' || (k === 'z' && e.shiftKey)) { e.preventDefault(); handleRedo() }
+}
+
+// Banner button for a drawing that lies off the bed: back to 5 mm from the corner.
+const handleAlignDesign = () => {
+  if (!currentData) return
+  const aligned = alignTopLeft(currentData)
+  if (aligned === currentData) return
+  pushUndo('align', currentData)
+  currentData = aligned
+  afterEdit(true)
 }
 
 const handleRotateDesign = (dir) => {
@@ -1750,6 +1776,7 @@ onMounted(() => {
   eventBus.on('optimize-changed',   handleOptimizeChanged)
   eventBus.on('raster-mode-changed', handleRasterModeChanged)
   eventBus.on('align-corner-changed', handleAlignCornerChanged)
+  eventBus.on('align-design', handleAlignDesign)
   eventBus.on('tessellation-changed', handleTessellationChanged)
   eventBus.on('debug-colors-changed', handleDebugColorsChanged)
   eventBus.on('show-travel-changed', handleShowTravelChanged)
@@ -1785,6 +1812,7 @@ onBeforeUnmount(() => {
   eventBus.off('optimize-changed',   handleOptimizeChanged)
   eventBus.off('raster-mode-changed', handleRasterModeChanged)
   eventBus.off('align-corner-changed', handleAlignCornerChanged)
+  eventBus.off('align-design', handleAlignDesign)
   eventBus.off('tessellation-changed', handleTessellationChanged)
   eventBus.off('debug-colors-changed', handleDebugColorsChanged)
   eventBus.off('show-travel-changed', handleShowTravelChanged)
