@@ -114,7 +114,14 @@
       <p v-if="showTinyWarning" class="m-note">{{ tinyText }}</p>
 
       <button class="m-download" :disabled="!hasData" @click="handleDownload">
-        {{ t('download') }}
+        <!-- Same arrow-into-tray icon as the desktop's Speichern. -->
+        <svg class="m-download-icon" viewBox="0 0 24 24" width="19" height="19" aria-hidden="true">
+          <path d="M12 3v10m0 0l-4-4m4 4l4-4" fill="none" stroke="currentColor"
+                stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+          <path d="M4 17v2a2 2 0 002 2h12a2 2 0 002-2v-2" fill="none" stroke="currentColor"
+                stroke-width="2" stroke-linecap="round" />
+        </svg>
+        <span>{{ t('download') }}</span>
       </button>
     </section>
   </div>
@@ -503,6 +510,10 @@ onMounted(async () => {
 }
 
 .m-download {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
   width: 100%;
   margin-top: 12px;
   padding: 15px;
@@ -517,4 +528,5 @@ onMounted(async () => {
 }
 .m-download:hover:not(:disabled) { background: var(--brand-2-hover); }
 .m-download:disabled { opacity: 0.5; cursor: default; }
+.m-download-icon { display: block; flex-shrink: 0; }
 </style>
