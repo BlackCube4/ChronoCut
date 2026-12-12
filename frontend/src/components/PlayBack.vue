@@ -277,7 +277,7 @@ const handleSliderMouseUp   = () => { isDragging.value = false }
   height: 40px;
   flex-shrink: 0;
   border-radius: 50%;
-  background: #00ADC6;
+  background: var(--brand-2);
   border: none;
   cursor: pointer;
   display: flex;
@@ -288,7 +288,7 @@ const handleSliderMouseUp   = () => { isDragging.value = false }
 }
 
 .play-btn:hover {
-  background: #0093A8;
+  background: var(--brand-2-hover);
   transform: scale(1.05);
 }
 
@@ -350,7 +350,7 @@ const handleSliderMouseUp   = () => { isDragging.value = false }
 
 .playback-progress {
   height: 100%;
-  background: #00ADC6;
+  background: var(--brand-2);
   border-radius: 3px;
   position: relative;
 }
@@ -364,7 +364,7 @@ const handleSliderMouseUp   = () => { isDragging.value = false }
   transform: translateY(-50%);
   width: 16px;
   height: 16px;
-  background: #00ADC6;
+  background: var(--brand-2);
   border-radius: 50%;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2);
 }
@@ -410,7 +410,7 @@ const handleSliderMouseUp   = () => { isDragging.value = false }
 
 .speed-value {
   font-weight: 600;
-  color: #00ADC6;
+  color: var(--brand-2);
   display: inline-block;
   min-width: 1.6em;          /* reserve space so "2x"→"16x" doesn't shift layout */
   text-align: right;

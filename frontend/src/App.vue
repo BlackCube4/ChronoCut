@@ -299,7 +299,7 @@ onBeforeUnmount(() => {
   transition: background 0.15s ease;
 }
 .sidebar-resizer:hover::after,
-.sidebar-resizer.dragging::after { background: #00ADC6; }
+.sidebar-resizer.dragging::after { background: var(--brand-2); }
 
 /* Main Content Area (right of sidebar) */
 .main-content {
@@ -380,7 +380,7 @@ onBeforeUnmount(() => {
   gap: 8px;
   padding: 8px 14px;
   border-radius: 999px;
-  background: #00ADC6;
+  background: var(--brand-2);
   color: #fff;
   font-size: 13px;
   font-weight: 600;
@@ -411,21 +411,21 @@ onBeforeUnmount(() => {
   font-size: 13px;
   color: var(--text-strong);
 }
-.fit-banner.error { border-color: #DE041F; color: #DE041F; }
+.fit-banner.error { border-color: var(--danger); color: var(--danger); }
 .fit-msg { white-space: nowrap; }
 .fit-btn {
   flex-shrink: 0;
   padding: 6px 12px;
   border: none;
   border-radius: 6px;
-  background: #00ADC6;
+  background: var(--brand-2);
   color: #fff;
   font-size: 13px;
   font-weight: 600;
   cursor: pointer;
   transition: background 0.2s ease;
 }
-.fit-btn:hover { background: #0093A8; }
+.fit-btn:hover { background: var(--brand-2-hover); }
 
 /* ── Bottom dock (playback + result/export) ──────────────────────────────
    The horizontal counterpart of the sidebar: a chrome panel in the very same

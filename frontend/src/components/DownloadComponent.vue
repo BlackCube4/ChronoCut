@@ -626,14 +626,14 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: center;
   padding: 0;
-  background: #00ADC6;
+  background: var(--brand-2);
   color: #fff;
   border: none;
   border-radius: 10px;
   cursor: pointer;
   transition: background 0.2s ease, transform 0.15s ease;
 }
-.download-btn:hover { background: #0093A8; transform: translateY(-1px); }
+.download-btn:hover { background: var(--brand-2-hover); transform: translateY(-1px); }
 .download-btn:active { transform: translateY(0); }
 
 .dl-icon { display: block; flex-shrink: 0; }

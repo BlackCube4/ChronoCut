@@ -40,13 +40,13 @@
   height: 30px;
   border-radius: 50%;
   border: none;
-  background: #ff00ff;
+  background: var(--hl);
   color: #fff;
   font-size: 18px;
   line-height: 1;
   cursor: pointer;
 }
-.hl-nav-btn:hover { background: #d900d9; }
+.hl-nav-btn:hover { background: var(--hl-hover); }
 .hl-nav-count {
   min-width: 74px;
   text-align: center;
@@ -907,14 +907,17 @@ const handleAutopilot = () => {
 
 const handleEditCancel = () => clearHighlight()
 
-// Magenta overlay over the removed pieces, drawn above everything else.
+// Overlay over the removed pieces, drawn above everything else, in the
+// highlight colour --hl (theme.css - one place for the viewer, the bar and the
+// sidebar).
 // Three layers, so that even one 0,005 mm piece is found at a glance:
 //   1. the rest of the drawing is faded (a translucent sheet in bed colour);
-//   2. the pieces themselves in magenta, HL_LINE_PX wide on screen, so a line
-//      still reads as a line (its course, not just a position);
-//   3. only where the pieces are too short to see (< HL_RING_LEN_MM): a
-//      pulsing ring of FIXED SCREEN SIZE around the spot (pieces within
-//      HL_CLUSTER_MM merged into one), whatever the zoom.
+//   2. the pieces themselves, HL_LINE_PX wide on screen, so a line still
+//      reads as a line (its course, not just a position);
+//   3. only where the pieces are too short to see (< HL_RING_LEN_MM): a calm,
+//      steady ring of FIXED SCREEN SIZE around the spot (pieces within
+//      HL_CLUSTER_MM merged into one), whatever the zoom. No pulsing - that
+//      was found stressful.
 // All three are transparent-pass objects with an explicit renderOrder: the
 // lines used to be drawn in the opaque pass, i.e. BEFORE the sheet, and came
 // out greyed under it.
@@ -923,6 +926,13 @@ const HL_CLUSTER_MM = 4
 const HL_MAX_RINGS = 400       // beyond that the lines themselves are plenty visible
 const HL_RING_LEN_MM = 1       // pieces shorter than this get a ring
 const HL_LINE_PX = 3
+// A theme colour (theme.css) as a three.js colour, read from the page - so the
+// branding variables decide the viewer's colours too.
+const cssColor = (name, fallback) => {
+  const v = container.value && getComputedStyle(container.value).getPropertyValue(name).trim()
+  try { return new THREE.Color(v || fallback) } catch { return new THREE.Color(fallback) }
+}
+const hlColor = () => cssColor('--hl', '#C600C3')
 let highlightRings = null
 let highlightLineMat = null
 let highlightBox = null        // bbox of the highlighted pieces (reset-view 'highlight')
@@ -998,7 +1008,7 @@ const drawHighlight = (segs, { rings = true, steps = true } = {}) => {
 
   const geo = new LineSegmentsGeometry()
   geo.setPositions(verts)
-  highlightLineMat = new LineMaterial({ color: 0xff00ff, linewidth: HL_LINE_PX, transparent: true, depthTest: false })
+  highlightLineMat = new LineMaterial({ color: hlColor(), linewidth: HL_LINE_PX, transparent: true, depthTest: false })
   highlightLineMat.resolution.set(canvWidth || 1, canvHeight || 1)
   const line = new LineSegments2(geo, highlightLineMat)
   line.position.z = 0.2   // above the toolpath line (z 0.05) and content
@@ -1135,7 +1145,7 @@ const emitTick = () => {
 // A little crosshair-in-a-ring icon that sits at the current head position so the
 // cutter's location is obvious during playback. Built at unit scale and rescaled
 // every frame to stay a constant size on screen regardless of zoom.
-const HEAD_COLOR = 0x00adc6   // teal accent
+const headColor = () => cssColor('--brand-2', '#00ADC6')   // Hauptfarbe 2
 const HEAD_PX    = 11         // on-screen ring radius (px)
 
 // Custom icon: drop a `printhead.svg` (or `printhead.png`) into frontend/public/
@@ -1154,9 +1164,9 @@ const makeHeadMarker = () => {
             0, -outr, 0, 0, -inr, 0,  0, inr, 0, 0, outr, 0)
   const geo = new THREE.BufferGeometry()
   geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(seg), 3))
-  g.add(new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ color: HEAD_COLOR })))
+  g.add(new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ color: headColor() })))
   g.add(new THREE.Mesh(new THREE.CircleGeometry(0.18, 16),
-                       new THREE.MeshBasicMaterial({ color: HEAD_COLOR })))  // centre dot
+                       new THREE.MeshBasicMaterial({ color: headColor() })))  // centre dot
   g.position.z = 0.3   // above the toolpath line and highlight
   g.visible = false
   loadHeadIcon(g)      // swap in a custom png/svg if one is present

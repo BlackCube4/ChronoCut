@@ -313,8 +313,6 @@ onMounted(async () => {
 
 <style scoped>
 .m-app {
-  --red: #DE041F;
-  --teal: #00ADC6;
   position: relative;
   box-sizing: border-box;
   width: 100%;
@@ -376,7 +374,7 @@ onMounted(async () => {
   gap: 10px;
   width: 100%;
   padding: 16px;
-  background: var(--red);
+  background: var(--brand-1);
   color: #fff;
   border: none;
   border-radius: 8px;
@@ -385,7 +383,7 @@ onMounted(async () => {
   cursor: pointer;
   transition: background 0.2s;
 }
-.m-upload:hover:not(:disabled) { background: #B8031A; }
+.m-upload:hover:not(:disabled) { background: var(--brand-1-hover); }
 .m-upload:disabled { opacity: 0.6; cursor: default; }
 .m-upload .upload-icon { display: block; flex-shrink: 0; }
 .m-filename {
@@ -483,7 +481,7 @@ onMounted(async () => {
   width: 100%;
   margin-top: 12px;
   padding: 15px;
-  background: var(--teal);
+  background: var(--brand-2);
   color: #fff;
   border: none;
   border-radius: 8px;
@@ -492,6 +490,6 @@ onMounted(async () => {
   cursor: pointer;
   transition: background 0.2s;
 }
-.m-download:hover:not(:disabled) { background: #0093A8; }
+.m-download:hover:not(:disabled) { background: var(--brand-2-hover); }
 .m-download:disabled { opacity: 0.5; cursor: default; }
 </style>

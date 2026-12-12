@@ -3,6 +3,25 @@
    layout - and every child that reads these vars (sidebar, dropdowns, language
    switcher, floating islands …), share a single source of truth. Toggling the
    `dark` class on the same element flips the whole tree. */
+/* ── Branding ───────────────────────────────────────────────────────────────
+   The three colours the whole app is themed with - change these for another
+   brand. Everything else (hover shades, tinted backgrounds, the highlight in
+   the 3D viewer, the print head marker) is derived from them.
+     --brand-1    Hauptfarbe 1 (now SLUB red)
+     --brand-2    Hauptfarbe 2 (now teal)
+     --highlight  what a tool found in the drawing (viewer, bar, tool button) */
+:root, .cc-theme {
+  --brand-1: #DE041F;
+  --brand-2: #00ADC6;
+  --highlight: #C600C3;
+
+  --brand-1-hover: color-mix(in srgb, var(--brand-1) 83%, black);
+  --brand-2-hover: color-mix(in srgb, var(--brand-2) 85%, black);
+  --hl: var(--highlight);       /* plain colour: the 3D viewer reads this one */
+  --hl-hover: color-mix(in srgb, var(--highlight) 83%, black);
+  --danger: #DE041F;            /* errors stay red, whatever the brand */
+}
+
 .cc-theme {
   /* Must match THEME.light.bg in ThreeViewer.vue - it paints behind the WebGL
      canvas, so any frame where the canvas doesn't cover the container (e.g.
@@ -21,7 +40,13 @@
   --dropdown-bg: #ffffff;       /* menus float as white cards above the sidebar */
   --dropdown-border: #d4dae1;
   --hover-bg: rgba(0, 0, 0, 0.05);
-  --active-bg: rgba(0, 173, 198, 0.16);
+  --active-bg: color-mix(in srgb, var(--brand-2) 16%, transparent);
+  /* Shades of --highlight for text, tinted backgrounds and the count badges
+     of the file check (Sidebar). */
+  --hl-text: color-mix(in srgb, var(--highlight) 83%, black);
+  --hl-soft: color-mix(in srgb, var(--highlight) 7%, transparent);
+  --found-bg: color-mix(in srgb, var(--highlight) 12%, white);
+  --found-text: color-mix(in srgb, var(--highlight) 75%, black);
 }
 
 .cc-theme.dark {
@@ -39,7 +64,11 @@
   --dropdown-bg: #33363b;
   --dropdown-border: #45494f;
   --hover-bg: rgba(255, 255, 255, 0.06);
-  --active-bg: rgba(0, 173, 198, 0.24);
+  --active-bg: color-mix(in srgb, var(--brand-2) 24%, transparent);
+  --hl-text: color-mix(in srgb, var(--highlight) 50%, white);
+  --hl-soft: color-mix(in srgb, var(--highlight) 14%, transparent);
+  --found-bg: color-mix(in srgb, var(--highlight) 30%, #1c1d20);
+  --found-text: color-mix(in srgb, var(--highlight) 35%, white);
 }
 
 /* ── Floating control column (top right) ────────────────────────────────────
@@ -69,8 +98,8 @@
 .vt-btn:hover { transform: scale(1.08); }
 .vt-btn:disabled { opacity: 0.4; cursor: default; transform: none; }
 .vt-btn.active {
-  background: #00ADC6;
-  border-color: #00ADC6;
+  background: var(--brand-2);
+  border-color: var(--brand-2);
   color: #fff;
 }
 
@@ -147,11 +176,11 @@
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: #00ADC6;
+  background: var(--brand-2);
   transform: scale(0);
   transition: transform 0.15s ease;
 }
-.vt-item.active .vt-radio { border-color: #00ADC6; }
+.vt-item.active .vt-radio { border-color: var(--brand-2); }
 .vt-item.active .vt-radio::after { transform: scale(1); }
 
 /* Slide + fade, shared by every flyout in the column. The menu flies out to
